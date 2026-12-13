@@ -1,7 +1,10 @@
 "use strict";
 {
-const VERSION="2";
-const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD"],["music","Album","ALB"]];
+const VERSION="3";
+const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD"],["music","Album","ALB",1]];
+/* entries with a retired type (4th field) still show, but the type is no longer offered */
+const OFFER=TYPES.filter(t=>!t[3]);
+const typeOpts=cur=>TYPES.filter(t=>!t[3]||t[0]===cur).map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("");
 const ST={want:"Want to",doing:"In progress",done:"Finished",drop:"Dropped"};
 const $=s=>document.getElementById(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
@@ -42,8 +45,8 @@ const isApp=matchMedia("(display-mode: standalone)").matches||navigator.standalo
 const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
 let items=new Map(),ftype="",edit=null,rating=0,undo=null,ready=false;
 
-$("types").innerHTML=[["","All"]].concat(TYPES).map(t=>`<button class="chip" type="button" data-t="${t[0]}" aria-pressed="${t[0]===""}">${t[1]}</button>`).join("");
-$("fy").innerHTML=TYPES.map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("");
+$("types").innerHTML=[["","All"]].concat(OFFER).map(t=>`<button class="chip" type="button" data-t="${t[0]}" aria-pressed="${t[0]===""}">${t[1]}</button>`).join("");
+$("fy").innerHTML=typeOpts("");
 $("rate").innerHTML=[1,2,3,4,5].map(i=>`<button type="button" data-i="${i}" aria-label="${i} star${i>1?"s":""}">★</button>`).join("")+'<output id="ro"></output>';
 
 const stars=r=>r?"★".repeat(Math.floor(r))+(r%1?"½":""):"";
@@ -72,7 +75,7 @@ $("types").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;ftype=b.da
 function openForm(id){
   edit=id;const x=id?items.get(id):clean({st:"done",d:today()});
   $("dt").textContent=id?"Edit entry":"Add entry";
-  $("ft").value=x.t;$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fd").value=x.d;$("fn").value=x.n;rating=x.r;drawRate();
+  $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fd").value=x.d;$("fn").value=x.n;rating=x.r;drawRate();
   $("fdel").classList.toggle("hide",!id);$("dlg").showModal();
 }
 $("add").onclick=()=>openForm(null);
