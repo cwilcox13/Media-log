@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="3";
+const VERSION="4";
 const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD"],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -29,10 +29,13 @@ const openDb=()=>new Promise((res,rej)=>{
   r.onupgradeneeded=()=>{r.result.createObjectStore("items",{keyPath:"id"});r.result.createObjectStore("meta")};
   r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);
 });
+let writing=0;
 const tx=(store,mode,fn)=>new Promise((res,rej)=>{
   const t=idb.transaction(store,mode),s=t.objectStore(store);let out;
+  const w=mode==="readwrite";if(w)writing++;
+  const done=()=>{if(w){writing--;setTimeout(maybeReload,0)}};
   const q=fn(s);if(q)q.onsuccess=()=>{out=q.result};
-  t.oncomplete=()=>res(out);t.onerror=t.onabort=()=>rej(t.error);
+  t.oncomplete=()=>{done();res(out)};t.onerror=t.onabort=()=>{done();rej(t.error)};
 });
 const dbAll=()=>tx("items","readonly",s=>s.getAll());
 const dbPut=(id,x)=>tx("items","readwrite",s=>{s.put({id,...x})});
@@ -138,6 +141,18 @@ $("imp").onchange=async e=>{
   try{if(navigator.storage&&navigator.storage.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist()}catch(e){}
   if(!isApp&&isIOS){$("warn").textContent="You're in Safari, not the Home Screen app. On iPhone they keep separate entries: anything added here won't appear in the Home Screen app (and Safari may wipe it after a week). Open Media log from your Home Screen instead. To move entries: Export backup here, then Import backup in the app.";$("warn").classList.remove("hide")}
 })();
-if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+/* ---- updates: check whenever the app is opened or brought back, reload once a new version is ready ---- */
+let updateReady=false;
+function maybeReload(){if(updateReady&&!writing&&!$("dlg").open){updateReady=false;location.reload()}}
+if("serviceWorker" in navigator){
+  let hadController=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!hadController){hadController=true;return}updateReady=true;maybeReload()});
+  navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
+    const check=()=>reg.update().catch(()=>{});
+    document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check()});
+    addEventListener("pageshow",check);addEventListener("focus",check);
+  }).catch(()=>{});
+  $("dlg").addEventListener("close",()=>setTimeout(maybeReload,0));
+}
 render();
 }
