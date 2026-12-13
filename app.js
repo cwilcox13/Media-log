@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="4";
+const VERSION="5";
 const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD"],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -107,6 +107,91 @@ $("fdel").onclick=async()=>{
   showBackup();
   toast("Deleted “"+x.t.slice(0,30)+"”",()=>{items.set(id,x);render();put(id,x)});
 };
+
+/* ---- title suggestions ----
+   Only the text typed in the Title box is sent, to Wikipedia (films, TV, books, games)
+   or Apple's podcast directory. Saved entries never leave the device. */
+const KIND={
+  film:{k:"film",ok:/\b(film|movie)\b/i},
+  show:{k:"television series",ok:/\b(sitcom|miniseries|docuseries|soap opera|anime)\b|\b(television|tv|web|streaming|animated|reality|drama|comedy)\b.*\b(series|show|programme|program)\b/i},
+  book:{k:"novel",ok:/\b(novel|novella|book|memoir|manga|graphic novel|comic|short stor(y|ies)|poetry collection|non-?fiction|biography|autobiography)\b/i},
+  game:{k:"video game",ok:/\b(video game|board game|card game|tabletop game|role-playing game|game)\b/i},
+  pod:{k:"podcast",ok:/\bpodcast\b/i},
+  music:{k:"album",ok:/\balbum\b/i}
+};
+const NOT=/\b(director|actor|actress|producer|critic|writer|novelist|author|poet|illustrator|publisher|studio|company|developer|designer|host|presenter|comedian|journalist|character|festival|award|ceremony|website|magazine|newspaper|network|channel|composer|musician|singer|rapper|band|song|single|soundtrack|engine|console|genre|list|disambiguation|episode|season|location|city|town|surname|given name)\b/i;
+const cache=new Map();let sugCtl=null,sugTimer=0,sugList=[],sugIdx=-1;
+const cut=(v,n)=>String(v||"").slice(0,n);
+function fromWiki(pages,type){
+  const out=[];
+  for(const pg of pages){
+    const d=cut(pg.description,200);if(!d)continue;
+    const head=d.split(/\b(by|developed|published|directed|created|written|from|based on|starring)\b/i)[0];
+    if(!KIND[type].ok.test(head)||NOT.test(head))continue;
+    const by=(d.match(/\bby\s+(.+)$/i)||[])[1]||"";
+    out.push({t:cut(pg.title,200).replace(/\s*\([^)]*\)\s*$/,""),c:cut(by,120),m:d});
+  }
+  return out;
+}
+async function wiki(q,type,signal){
+  const base="https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&prop=description&redirects=1&";
+  const get=async u=>{const r=await fetch(base+u,{signal,credentials:"omit",referrerPolicy:"no-referrer"});if(!r.ok)throw new Error("lookup failed");const j=await r.json();return ((j.query&&j.query.pages)||[]).sort((a,b)=>(a.index||0)-(b.index||0))};
+  let res=fromWiki(await get("generator=prefixsearch&gpslimit=40&gpssearch="+encodeURIComponent(q)),type);
+  if(res.length<4)res=res.concat(fromWiki(await get("generator=search&gsrlimit=20&gsrsearch="+encodeURIComponent(q+" "+KIND[type].k)),type));
+  return res;
+}
+async function podcasts(q,signal){
+  try{
+    const r=await fetch("https://itunes.apple.com/search?media=podcast&entity=podcast&limit=10&term="+encodeURIComponent(q),{signal,credentials:"omit",referrerPolicy:"no-referrer"});
+    if(!r.ok)throw new Error("lookup failed");const j=await r.json();
+    return {src:"Apple Podcasts",list:(j.results||[]).map(x=>({t:cut(x.collectionName,200),c:cut(x.artistName,120),m:["Podcast",x.artistName,x.primaryGenreName].filter(Boolean).map(v=>cut(v,80)).join(" · ")}))};
+  }catch(e){if(e.name==="AbortError")throw e;return {src:"Wikipedia",list:await wiki(q,"pod",signal)}}
+}
+function hideSug(){$("sug").classList.add("hide");$("sugsrc").classList.add("hide");$("ft").setAttribute("aria-expanded","false");sugList=[];sugIdx=-1}
+function drawSug(online,src){
+  const q=$("ft").value.trim().toLowerCase(),type=$("fy").value;
+  const mine=q.length<2?[]:[...items.entries()].filter(([id,x])=>id!==edit&&x.t.toLowerCase().includes(q)).sort((a,b)=>(b[1].type===type)-(a[1].type===type)).slice(0,3).map(([id,x])=>({id,t:x.t,m:"Already in your log · "+TYPES.find(t=>t[0]===x.type)[1]+" · tap to open"}));
+  const seen=new Set(mine.map(x=>x.t.toLowerCase()));
+  const web=(online||[]).filter(x=>{if(!x.t||seen.has(x.t.toLowerCase()))return false;const k=x.t.toLowerCase()+"|"+x.m;if(seen.has(k))return false;seen.add(k);return true}).slice(0,6);
+  sugList=mine.concat(web);sugIdx=-1;
+  if(!sugList.length){hideSug();return}
+  $("sug").innerHTML=sugList.map((x,i)=>`<li role="option" id="sug${i}" data-i="${i}" aria-selected="false"${x.id?' class="mine"':""}><b>${esc(x.t)}</b>${x.m?`<small>${esc(x.m)}</small>`:""}</li>`).join("");
+  $("sug").classList.remove("hide");$("ft").setAttribute("aria-expanded","true");
+  $("sugsrc").textContent=web.length&&src?"Suggestions from "+src:"";$("sugsrc").classList.toggle("hide",!(web.length&&src));
+}
+function lookup(){
+  clearTimeout(sugTimer);if(sugCtl)sugCtl.abort();
+  const q=$("ft").value.trim(),type=$("fy").value;
+  if(q.length<2){hideSug();return}
+  drawSug(null);
+  const key=type+"|"+q.toLowerCase();
+  if(cache.has(key)){const c=cache.get(key);drawSug(c.list,c.src);return}
+  sugTimer=setTimeout(async()=>{
+    const ctl=sugCtl=new AbortController();
+    try{
+      const c=type==="pod"?await podcasts(q,ctl.signal):{src:"Wikipedia",list:await wiki(q,type,ctl.signal)};
+      cache.set(key,c);if(ctl===sugCtl&&$("dlg").open&&$("ft").value.trim()===q)drawSug(c.list,c.src);
+    }catch(e){/* offline or blocked: keep any matches from your own log */}
+  },300);
+}
+function pick(i){
+  const x=sugList[i];if(!x)return;
+  if(x.id){$("dlg").close();openForm(x.id);return}
+  $("ft").value=x.t;if(x.c&&!$("fc").value.trim())$("fc").value=x.c;
+  hideSug();$("ft").focus();
+}
+$("ft").addEventListener("input",lookup);
+$("fy").addEventListener("change",()=>{if($("ft").value.trim().length>1)lookup()});
+$("sug").addEventListener("pointerdown",e=>e.preventDefault());
+$("sug").addEventListener("click",e=>{const li=e.target.closest("li");if(li)pick(+li.dataset.i)});
+$("ft").addEventListener("keydown",e=>{
+  if(!sugList.length)return;
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();sugIdx=(sugIdx+(e.key==="ArrowDown"?1:-1)+sugList.length)%sugList.length;for(const li of $("sug").children)li.setAttribute("aria-selected",+li.dataset.i===sugIdx);$("ft").setAttribute("aria-activedescendant","sug"+sugIdx)}
+  else if(e.key==="Enter"&&sugIdx>=0){e.preventDefault();pick(sugIdx)}
+  else if(e.key==="Escape"){e.preventDefault();e.stopPropagation();hideSug()}
+});
+$("ft").addEventListener("blur",()=>setTimeout(()=>{if(document.activeElement!==$("ft"))hideSug()},150));
+$("dlg").addEventListener("close",()=>{clearTimeout(sugTimer);if(sugCtl)sugCtl.abort();hideSug()});
 
 /* ---- backup: a file you keep, made and read entirely on the device ---- */
 async function showBackup(){const t=await metaGet("lastBackup").catch(()=>null);const n=await tx("items","readonly",s=>s.count()).catch(()=>"?");$("bk").textContent=(t?"Last backup: "+new Date(t).toLocaleDateString():"No backup yet.")+" · "+n+" entries saved on this device · "+(isApp?"Home Screen app":"browser")+" · v"+VERSION}

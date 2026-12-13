@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src https://en.wikipedia.org https://itunes.apple.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#4a0f24">
@@ -33,7 +33,7 @@
 <main class="wrap"><p class="warn hide" id="warn"></p><div id="list"></div><p id="msg">Opening your log…</p></main>
 
 <footer>
-  Everything stays on this device. The app makes no network requests with your data, and nothing is sent anywhere. Export a backup now and then: if this app's data is cleared or the phone is lost, the backup is the only copy.
+  Your entries stay on this device and are never sent anywhere. The only thing that leaves the phone is what you type in the Title box, sent to Wikipedia or Apple's podcast directory to suggest titles. Export a backup now and then: if this app's data is cleared or the phone is lost, the backup is the only copy.
   <div class="btns"><button class="btn" id="exp" type="button">Export backup</button><label class="btn lbl">Import backup<input id="imp" type="file" accept="application/json,.json" class="hide"></label></div>
   <p id="bk"></p>
 </footer>
@@ -42,7 +42,7 @@
 
 <dialog id="dlg"><form id="f" method="dialog">
   <h2 id="dt">Add entry</h2>
-  <label>Title<input id="ft" required maxlength="200" autocomplete="off"></label>
+  <div class="field"><label for="ft">Title</label><input id="ft" required maxlength="200" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sug"><ul id="sug" role="listbox" class="hide" aria-label="Suggestions"></ul><p id="sugsrc" class="src hide"></p></div>
   <div class="row">
     <label>Type<select id="fy"></select></label>
     <label>Status<select id="fst"><option value="want">Want to</option><option value="doing">In progress</option><option value="done">Finished</option><option value="drop">Dropped</option></select></label>
