@@ -1,7 +1,7 @@
 "use strict";
 {
-const VERSION="6";
-const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD"],["music","Album","ALB",1]];
+const VERSION="7";
+const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD"],["other","Other","…"],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
 const typeOpts=cur=>TYPES.filter(t=>!t[3]||t[0]===cur).map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("");
@@ -12,7 +12,7 @@ const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth
 const newId=()=>crypto.randomUUID?crypto.randomUUID():[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,"0")).join("");
 const clean=o=>({
   t:String(o.t||"").trim().slice(0,200),
-  type:TYPES.some(x=>x[0]===o.type)?o.type:"film",
+  type:TYPES.some(x=>x[0]===o.type)?o.type:"other",
   st:ST[o.st]?o.st:"want",
   r:Math.max(0,Math.min(5,Math.round((+o.r||0)*2)/2)),
   c:String(o.c||"").slice(0,120),
@@ -76,8 +76,8 @@ $("q").oninput=render;$("fs").onchange=render;$("so").onchange=render;
 $("types").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;ftype=b.dataset.t;for(const c of $("types").children)c.setAttribute("aria-pressed",c===b);render()};
 
 function openForm(id){
-  edit=id;const x=id?items.get(id):clean({st:"done",d:today()});
-  $("dt").textContent=id?"Edit entry":"Add entry";
+  edit=id;const x=id?items.get(id):clean({type:"other",st:"done",d:today()});
+  $("dt").textContent=id?"Edit entry":"Add entry";typeSetByHand=false;
   $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fd").value=x.d;$("fn").value=x.n;rating=x.r;drawRate();
   $("fdel").classList.toggle("hide",!id);$("dlg").showModal();
 }
@@ -124,39 +124,57 @@ const KIND={
 const NOT=/\b(director|actor|actress|producer|critic|writer|novelist|author|poet|illustrator|publisher|studio|company|developer|designer|host|presenter|comedian|journalist|character|festival|award|ceremony|website|magazine|newspaper|network|channel|composer|musician|singer|rapper|band|song|single|soundtrack|engine|console|genre|list|disambiguation|episode|season|location|city|town|surname|given name|mechanic|mechanics|concept|term|technique|practice|activity|community|culture|industry|tournament|competition|league|team|type|form|style|electronic)\b/i;
 /* the part of a description that says what the thing is: before "by", "of", "in", "that"… and without (dates) */
 const headOf=d=>d.replace(/\([^)]*\)/g," ").split(/\b(by|developed|published|directed|created|written|produced|hosted|designed|edited|illustrated|translated|narrated|released|from|based|starring|of|in|on|for|that|which|where|about|with|played|used|featuring|set)\b|[,;:–—]/i)[0].replace(/\s+/g," ").trim();
-const cache=new Map();let sugCtl=null,sugTimer=0,sugList=[],sugIdx=-1;
+const cache=new Map();let typeSetByHand=false;
+$("fy").addEventListener("change",()=>{typeSetByHand=true});
+let sugCtl=null,sugTimer=0,sugList=[],sugIdx=-1;
 const cut=(v,n)=>String(v||"").slice(0,n);
-function fromWiki(pages,type){
+/* which offered type a Wikipedia description belongs to, or null */
+const classify=d=>{const h=headOf(d);if(!h||NOT.test(h)||/\b(bible|quran|torah|scripture)\b/i.test(d))return null;
+  /* games first so "visual novel" is a game, not a book */
+  return ["game","film","show","pod","book"].find(t=>OFFER.some(o=>o[0]===t)&&KIND[t].ok(h))||null};
+const label=type=>(TYPES.find(t=>t[0]===type)||["","",""])[1];
+function fromWiki(pages){
   const out=[];
   for(const pg of pages){
     const d=cut(pg.description,200);if(!d)continue;
-    const head=headOf(d);
-    if(!head||!KIND[type].ok(head)||NOT.test(head)||/\b(bible|quran|torah|scripture)\b/i.test(d))continue;
+    const type=classify(d);if(!type)continue;
     const by=(d.match(/\bby\s+(.+)$/i)||[])[1]||"";
-    out.push({t:cut(pg.title,200).replace(/\s*\([^)]*\)\s*$/,""),c:cut(by,120),m:d});
+    out.push({t:cut(pg.title,200).replace(/\s*\([^)]*\)\s*$/,""),c:cut(by,120),type,m:label(type)+" · "+d});
   }
   return out;
 }
-async function wiki(q,type,signal){
+async function wiki(q,signal){
   const base="https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&prop=description&redirects=1&";
   const get=async u=>{const r=await fetch(base+u,{signal,credentials:"omit",referrerPolicy:"no-referrer"});if(!r.ok)throw new Error("lookup failed");const j=await r.json();return ((j.query&&j.query.pages)||[]).sort((a,b)=>(a.index||0)-(b.index||0))};
-  let res=fromWiki(await get("generator=prefixsearch&gpslimit=40&gpssearch="+encodeURIComponent(q)),type);
-  if(res.length<4)res=res.concat(fromWiki(await get("generator=search&gsrlimit=20&gsrsearch="+encodeURIComponent(q+" "+KIND[type].k)),type));
+  let res=fromWiki(await get("generator=prefixsearch&gpslimit=50&gpssearch="+encodeURIComponent(q)));
+  if(res.length<4)res=res.concat(fromWiki(await get("generator=search&gsrlimit=30&gsrsearch="+encodeURIComponent(q))));
   return res;
 }
 async function podcasts(q,signal){
-  try{
-    const r=await fetch("https://itunes.apple.com/search?media=podcast&entity=podcast&limit=10&term="+encodeURIComponent(q),{signal,credentials:"omit",referrerPolicy:"no-referrer"});
-    if(!r.ok)throw new Error("lookup failed");const j=await r.json();
-    return {src:"Apple Podcasts",list:(j.results||[]).map(x=>({t:cut(x.collectionName,200),c:cut(x.artistName,120),m:["Podcast",x.artistName,x.primaryGenreName].filter(Boolean).map(v=>cut(v,80)).join(" · ")}))};
-  }catch(e){if(e.name==="AbortError")throw e;return {src:"Wikipedia",list:await wiki(q,"pod",signal)}}
+  const r=await fetch("https://itunes.apple.com/search?media=podcast&entity=podcast&limit=10&term="+encodeURIComponent(q),{signal,credentials:"omit",referrerPolicy:"no-referrer"});
+  if(!r.ok)throw new Error("lookup failed");const j=await r.json();const ql=q.toLowerCase();
+  return (j.results||[]).filter(x=>String(x.collectionName||"").toLowerCase().includes(ql)).slice(0,3)
+    .map(x=>({t:cut(x.collectionName,200),c:cut(x.artistName,120),type:"pod",m:["Podcast",x.artistName,x.primaryGenreName].filter(Boolean).map(v=>cut(v,80)).join(" · ")}));
+}
+/* search every category at once; titles starting with what you typed come first */
+async function search(q,signal){
+  const [w,p]=await Promise.allSettled([wiki(q,signal),podcasts(q,signal)]);
+  if(w.status==="rejected"&&p.status==="rejected")throw w.reason;
+  const ql=q.toLowerCase(),src=[];
+  const wl=w.status==="fulfilled"?w.value.slice(0,7):[];if(wl.length)src.push("Wikipedia");
+  const pl=p.status==="fulfilled"?p.value:[];if(pl.length)src.push("Apple Podcasts");
+  const all=wl.concat(pl).map((x,i)=>({x,i,s:x.t.toLowerCase().startsWith(ql)?0:1}));
+  all.sort((a,b)=>a.s-b.s||a.i-b.i);
+  return {src:src.join(" and "),list:all.map(a=>a.x)};
 }
 function hideSug(){$("sug").classList.add("hide");$("sugsrc").classList.add("hide");$("ft").setAttribute("aria-expanded","false");sugList=[];sugIdx=-1}
 function drawSug(online,src){
-  const q=$("ft").value.trim().toLowerCase(),type=$("fy").value;
-  const mine=q.length<2?[]:[...items.entries()].filter(([id,x])=>id!==edit&&x.t.toLowerCase().includes(q)).sort((a,b)=>(b[1].type===type)-(a[1].type===type)).slice(0,3).map(([id,x])=>({id,t:x.t,m:"Already in your log · "+TYPES.find(t=>t[0]===x.type)[1]+" · tap to open"}));
+  const q=$("ft").value.trim().toLowerCase();
+  const mine=q.length<2?[]:[...items.entries()].filter(([id,x])=>id!==edit&&x.t.toLowerCase().includes(q)).slice(0,3).map(([id,x])=>({id,t:x.t,m:"Already in your log · "+TYPES.find(t=>t[0]===x.type)[1]+" · tap to open"}));
   const seen=new Set(mine.map(x=>x.t.toLowerCase()));
   const web=(online||[]).filter(x=>{if(!x.t||seen.has(x.t.toLowerCase()))return false;const k=x.t.toLowerCase()+"|"+x.m;if(seen.has(k))return false;seen.add(k);return true}).slice(0,6);
+  const exact=web.find(x=>x.t.toLowerCase()===q);
+  if(exact&&!edit&&!typeSetByHand&&[...$("fy").options].some(o=>o.value===exact.type))$("fy").value=exact.type;
   sugList=mine.concat(web);sugIdx=-1;
   if(!sugList.length){hideSug();return}
   $("sug").innerHTML=sugList.map((x,i)=>`<li role="option" id="sug${i}" data-i="${i}" aria-selected="false"${x.id?' class="mine"':""}><b>${esc(x.t)}</b>${x.m?`<small>${esc(x.m)}</small>`:""}</li>`).join("");
@@ -165,15 +183,15 @@ function drawSug(online,src){
 }
 function lookup(){
   clearTimeout(sugTimer);if(sugCtl)sugCtl.abort();
-  const q=$("ft").value.trim(),type=$("fy").value;
+  const q=$("ft").value.trim();
   if(q.length<2){hideSug();return}
   drawSug(null);
-  const key=type+"|"+q.toLowerCase();
+  const key=q.toLowerCase();
   if(cache.has(key)){const c=cache.get(key);drawSug(c.list,c.src);return}
   sugTimer=setTimeout(async()=>{
     const ctl=sugCtl=new AbortController();
     try{
-      const c=type==="pod"?await podcasts(q,ctl.signal):{src:"Wikipedia",list:await wiki(q,type,ctl.signal)};
+      const c=await search(q,ctl.signal);
       cache.set(key,c);if(ctl===sugCtl&&$("dlg").open&&$("ft").value.trim()===q)drawSug(c.list,c.src);
     }catch(e){/* offline or blocked: keep any matches from your own log */}
   },300);
@@ -181,11 +199,10 @@ function lookup(){
 function pick(i){
   const x=sugList[i];if(!x)return;
   if(x.id){$("dlg").close();openForm(x.id);return}
-  $("ft").value=x.t;if(x.c&&!$("fc").value.trim())$("fc").value=x.c;
+  $("ft").value=x.t;if(x.type&&[...$("fy").options].some(o=>o.value===x.type))$("fy").value=x.type;if(x.c&&!$("fc").value.trim())$("fc").value=x.c;
   hideSug();$("ft").focus();
 }
 $("ft").addEventListener("input",lookup);
-$("fy").addEventListener("change",()=>{if($("ft").value.trim().length>1)lookup()});
 $("sug").addEventListener("pointerdown",e=>e.preventDefault());
 $("sug").addEventListener("click",e=>{const li=e.target.closest("li");if(li)pick(+li.dataset.i)});
 $("ft").addEventListener("keydown",e=>{
