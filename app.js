@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="5";
+const VERSION="6";
 const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD"],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -111,23 +111,27 @@ $("fdel").onclick=async()=>{
 /* ---- title suggestions ----
    Only the text typed in the Title box is sent, to Wikipedia (films, TV, books, games)
    or Apple's podcast directory. Saved entries never leave the device. */
+/* A description qualifies only when its main noun is the media type: "2018 video game developed by…"
+   passes; "Playthrough of a video game…" (speedrunning) or "Video game genre" do not. */
 const KIND={
-  film:{k:"film",ok:/\b(film|movie)\b/i},
-  show:{k:"television series",ok:/\b(sitcom|miniseries|docuseries|soap opera|anime)\b|\b(television|tv|web|streaming|animated|reality|drama|comedy)\b.*\b(series|show|programme|program)\b/i},
-  book:{k:"novel",ok:/\b(novel|novella|book|memoir|manga|graphic novel|comic|short stor(y|ies)|poetry collection|non-?fiction|biography|autobiography)\b/i},
-  game:{k:"video game",ok:/\b(video game|board game|card game|tabletop game|role-playing game|game)\b/i},
-  pod:{k:"podcast",ok:/\bpodcast\b/i},
-  music:{k:"album",ok:/\balbum\b/i}
+  film:{k:"film",ok:h=>/\b(film|movie|documentary)$/i.test(h)},
+  show:{k:"television series",ok:h=>/\b(sitcom|miniseries|docuseries|soap opera|talk show|game show|reality show|telenovela)$/i.test(h)||(/\b(television|tv|web|streaming|anime|animated|cartoon)\b/i.test(h)&&/\b(series|show|programme|program|serial)$/i.test(h))},
+  book:{k:"novel",ok:h=>/\b(novel|novella|book|memoir|manga|comic|comic book|graphic novel|biography|autobiography|novel series|book series|manga series|(short story|poetry|essay) collection)$/i.test(h)},
+  game:{k:"video game",ok:h=>/\b(game|visual novel)$/i.test(h)},
+  pod:{k:"podcast",ok:h=>/\bpodcast( series)?$/i.test(h)},
+  music:{k:"album",ok:h=>/\balbum$/i.test(h)}
 };
-const NOT=/\b(director|actor|actress|producer|critic|writer|novelist|author|poet|illustrator|publisher|studio|company|developer|designer|host|presenter|comedian|journalist|character|festival|award|ceremony|website|magazine|newspaper|network|channel|composer|musician|singer|rapper|band|song|single|soundtrack|engine|console|genre|list|disambiguation|episode|season|location|city|town|surname|given name)\b/i;
+const NOT=/\b(director|actor|actress|producer|critic|writer|novelist|author|poet|illustrator|publisher|studio|company|developer|designer|host|presenter|comedian|journalist|character|festival|award|ceremony|website|magazine|newspaper|network|channel|composer|musician|singer|rapper|band|song|single|soundtrack|engine|console|genre|list|disambiguation|episode|season|location|city|town|surname|given name|mechanic|mechanics|concept|term|technique|practice|activity|community|culture|industry|tournament|competition|league|team|type|form|style|electronic)\b/i;
+/* the part of a description that says what the thing is: before "by", "of", "in", "that"… and without (dates) */
+const headOf=d=>d.replace(/\([^)]*\)/g," ").split(/\b(by|developed|published|directed|created|written|produced|hosted|designed|edited|illustrated|translated|narrated|released|from|based|starring|of|in|on|for|that|which|where|about|with|played|used|featuring|set)\b|[,;:–—]/i)[0].replace(/\s+/g," ").trim();
 const cache=new Map();let sugCtl=null,sugTimer=0,sugList=[],sugIdx=-1;
 const cut=(v,n)=>String(v||"").slice(0,n);
 function fromWiki(pages,type){
   const out=[];
   for(const pg of pages){
     const d=cut(pg.description,200);if(!d)continue;
-    const head=d.split(/\b(by|developed|published|directed|created|written|from|based on|starring)\b/i)[0];
-    if(!KIND[type].ok.test(head)||NOT.test(head))continue;
+    const head=headOf(d);
+    if(!head||!KIND[type].ok(head)||NOT.test(head)||/\b(bible|quran|torah|scripture)\b/i.test(d))continue;
     const by=(d.match(/\bby\s+(.+)$/i)||[])[1]||"";
     out.push({t:cut(pg.title,200).replace(/\s*\([^)]*\)\s*$/,""),c:cut(by,120),m:d});
   }
