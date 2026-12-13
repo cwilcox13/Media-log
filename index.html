@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#4a0f24">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Media log">
+<title>Media log</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header><div class="wrap">
+  <h1>Media log</h1>
+  <div class="stats" id="stats"></div>
+  <div class="tools">
+    <input id="q" type="search" placeholder="Search titles and notes" autocomplete="off" aria-label="Search">
+    <div class="chips" id="types" role="group" aria-label="Filter by type"></div>
+    <div class="row">
+      <select id="fs" aria-label="Status"><option value="">Any status</option><option value="want">Want to</option><option value="doing">In progress</option><option value="done">Finished</option><option value="drop">Dropped</option></select>
+      <select id="so" aria-label="Sort"><option value="upd">Recently updated</option><option value="rate">Highest rated</option><option value="date">Finished date</option><option value="az">Title A–Z</option></select>
+    </div>
+  </div>
+</div></header>
+
+<main class="wrap"><p class="warn hide" id="warn"></p><div id="list"></div><p id="msg">Opening your log…</p></main>
+
+<footer>
+  Everything stays on this device. The app makes no network requests with your data, and nothing is sent anywhere. Export a backup now and then: if this app's data is cleared or the phone is lost, the backup is the only copy.
+  <div class="btns"><button class="btn" id="exp" type="button">Export backup</button><label class="btn lbl">Import backup<input id="imp" type="file" accept="application/json,.json" class="hide"></label></div>
+  <p id="bk"></p>
+</footer>
+
+<button class="fab" id="add" type="button" disabled>+ Add</button>
+
+<dialog id="dlg"><form id="f" method="dialog">
+  <h2 id="dt">Add entry</h2>
+  <label>Title<input id="ft" required maxlength="200" autocomplete="off"></label>
+  <div class="row">
+    <label>Type<select id="fy"></select></label>
+    <label>Status<select id="fst"><option value="want">Want to</option><option value="doing">In progress</option><option value="done">Finished</option><option value="drop">Dropped</option></select></label>
+  </div>
+  <label>Rating<div class="rate" id="rate"></div></label>
+  <div class="row">
+    <label>Creator<input id="fc" maxlength="120" placeholder="Director, author, studio…" autocomplete="off"></label>
+    <label>Finished on<input id="fd" type="date"></label>
+  </div>
+  <label>Notes<textarea id="fn" rows="3" maxlength="4000"></textarea></label>
+  <div class="btns"><button class="btn del" id="fdel" type="button">Delete</button><button class="btn" id="fx" type="button">Cancel</button><button class="btn pri" type="submit">Save</button></div>
+</form></dialog>
+
+<div id="toast" role="status"><span id="tm"></span><button id="tu" type="button">Undo</button></div>
+
+<script src="app.js"></script>
+</body>
+</html>

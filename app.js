@@ -1,0 +1,135 @@
+"use strict";
+{
+const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD"],["music","Album","ALB"]];
+const ST={want:"Want to",doing:"In progress",done:"Finished",drop:"Dropped"};
+const $=s=>document.getElementById(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const newId=()=>crypto.randomUUID?crypto.randomUUID():[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,"0")).join("");
+const clean=o=>({
+  t:String(o.t||"").trim().slice(0,200),
+  type:TYPES.some(x=>x[0]===o.type)?o.type:"film",
+  st:ST[o.st]?o.st:"want",
+  r:Math.max(0,Math.min(5,Math.round((+o.r||0)*2)/2)),
+  c:String(o.c||"").slice(0,120),
+  d:/^\d{4}-\d{2}-\d{2}$/.test(o.d||"")?o.d:"",
+  n:String(o.n||"").slice(0,4000),
+  at:+o.at||Date.now(),
+  up:+o.up||Date.now()
+});
+
+/* ---- on-device storage (IndexedDB) ---- */
+let idb=null;
+const openDb=()=>new Promise((res,rej)=>{
+  const r=indexedDB.open("media-log",1);
+  r.onupgradeneeded=()=>{r.result.createObjectStore("items",{keyPath:"id"});r.result.createObjectStore("meta")};
+  r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);
+});
+const tx=(store,mode,fn)=>new Promise((res,rej)=>{
+  const t=idb.transaction(store,mode),s=t.objectStore(store);let out;
+  const q=fn(s);if(q)q.onsuccess=()=>{out=q.result};
+  t.oncomplete=()=>res(out);t.onerror=t.onabort=()=>rej(t.error);
+});
+const dbAll=()=>tx("items","readonly",s=>s.getAll());
+const dbPut=(id,x)=>tx("items","readwrite",s=>{s.put({id,...x})});
+const dbPutMany=rows=>tx("items","readwrite",s=>{for(const r of rows)s.put(r)});
+const dbDel=id=>tx("items","readwrite",s=>{s.delete(id)});
+const metaGet=k=>tx("meta","readonly",s=>s.get(k));
+const metaSet=(k,v)=>tx("meta","readwrite",s=>{s.put(v,k)});
+
+let items=new Map(),ftype="",edit=null,rating=0,undo=null,ready=false;
+
+$("types").innerHTML=[["","All"]].concat(TYPES).map(t=>`<button class="chip" type="button" data-t="${t[0]}" aria-pressed="${t[0]===""}">${t[1]}</button>`).join("");
+$("fy").innerHTML=TYPES.map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("");
+$("rate").innerHTML=[1,2,3,4,5].map(i=>`<button type="button" data-i="${i}" aria-label="${i} star${i>1?"s":""}">★</button>`).join("")+'<output id="ro"></output>';
+
+const stars=r=>r?"★".repeat(Math.floor(r))+(r%1?"½":""):"";
+function drawRate(){
+  for(const b of $("rate").querySelectorAll("button")){const i=+b.dataset.i;b.className=rating>=i?"on":rating>=i-.5?"half":""}
+  $("ro").textContent=rating?rating+" / 5":"Not rated";
+}
+$("rate").onclick=e=>{const b=e.target.closest("button");if(!b)return;const i=+b.dataset.i;rating=rating===i?i-.5:rating===i-.5?0:i;drawRate()};
+
+function render(){
+  const q=$("q").value.trim().toLowerCase(),fs=$("fs").value,so=$("so").value;
+  const a=[...items.entries()].filter(([,x])=>(!ftype||x.type===ftype)&&(!fs||x.st===fs)&&(!q||(x.t+" "+x.c+" "+x.n).toLowerCase().includes(q)));
+  const cmp={upd:(a,b)=>b[1].up-a[1].up,rate:(a,b)=>b[1].r-a[1].r||b[1].up-a[1].up,date:(a,b)=>(b[1].d||"").localeCompare(a[1].d||""),az:(a,b)=>a[1].t.localeCompare(b[1].t)}[so];
+  a.sort(cmp);
+  $("list").innerHTML=a.slice(0,400).map(([id,x])=>{const T=TYPES.find(t=>t[0]===x.type);return `<div class="item" data-id="${esc(id)}" tabindex="0" role="button">
+    <div class="tag" aria-hidden="true">${T[2]}</div><h2>${esc(x.t)}</h2>
+    <div class="meta">${esc(T[1])} · ${ST[x.st]}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""} ${x.r?`<span class="stars" aria-label="${x.r} stars">${stars(x.r)}</span>`:""}</div>
+    ${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div>`}).join("");
+  const all=[...items.values()],rated=all.filter(x=>x.r),yr=String(new Date().getFullYear());
+  $("stats").innerHTML=[[all.length,"Entries"],[all.filter(x=>x.st==="done"&&x.d.startsWith(yr)).length,"Finished in "+yr],[rated.length?(rated.reduce((s,x)=>s+x.r,0)/rated.length).toFixed(1):"–","Average rating"],[all.filter(x=>x.st==="want").length,"On the list"]].map(s=>`<div><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
+  if(ready){$("msg").textContent=items.size?"Nothing matches.":"Nothing logged yet. Tap + Add to log your first film, book or show.";$("msg").classList.toggle("hide",!!a.length)}
+}
+$("q").oninput=render;$("fs").onchange=render;$("so").onchange=render;
+$("types").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;ftype=b.dataset.t;for(const c of $("types").children)c.setAttribute("aria-pressed",c===b);render()};
+
+function openForm(id){
+  edit=id;const x=id?items.get(id):clean({st:"done",d:today()});
+  $("dt").textContent=id?"Edit entry":"Add entry";
+  $("ft").value=x.t;$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fd").value=x.d;$("fn").value=x.n;rating=x.r;drawRate();
+  $("fdel").classList.toggle("hide",!id);$("dlg").showModal();
+}
+$("add").onclick=()=>openForm(null);
+$("list").onclick=e=>{const it=e.target.closest(".item");if(it)openForm(it.dataset.id)};
+$("list").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){const it=e.target.closest(".item");if(it){e.preventDefault();openForm(it.dataset.id)}}};
+$("fx").onclick=()=>$("dlg").close();
+$("fst").onchange=()=>{const done=$("fst").value==="done";if(done&&!$("fd").value)$("fd").value=today();if(!done&&$("fd").value===today())$("fd").value=""};
+
+function toast(m,fn){$("tm").textContent=m;undo=fn;$("tu").classList.toggle("hide",!fn);$("toast").style.display="flex";clearTimeout(toast.t);toast.t=setTimeout(()=>{$("toast").style.display="none"},5000)}
+$("tu").onclick=()=>{if(undo)undo();undo=null;$("toast").style.display="none"};
+
+async function put(id,x){try{await dbPut(id,x)}catch(e){toast("Could not save on this device")}}
+$("f").onsubmit=async e=>{
+  e.preventDefault();
+  const old=edit?items.get(edit):null;
+  const x=clean({t:$("ft").value,type:$("fy").value,st:$("fst").value,r:rating,c:$("fc").value,d:$("fd").value,n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
+  if(!x.t)return;
+  const id=edit||newId();
+  $("dlg").close();items.set(id,x);render();await put(id,x);
+};
+$("fdel").onclick=async()=>{
+  const id=edit,x=items.get(id);$("dlg").close();items.delete(id);render();
+  try{await dbDel(id)}catch(e){toast("Could not delete");return}
+  toast("Deleted “"+x.t.slice(0,30)+"”",()=>{items.set(id,x);render();put(id,x)});
+};
+
+/* ---- backup: a file you keep, made and read entirely on the device ---- */
+async function showBackup(){const t=await metaGet("lastBackup").catch(()=>null);$("bk").textContent=t?"Last backup: "+new Date(t).toLocaleDateString():"No backup yet."}
+$("exp").onclick=async()=>{
+  const data=JSON.stringify({app:"media-log",v:1,exported:new Date().toISOString(),items:[...items.entries()].map(([id,x])=>({id,...x}))},null,1);
+  const name="media-log-"+today()+".json";
+  const file=new File([data],name,{type:"application/json"});
+  try{
+    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name})}
+    else{const u=URL.createObjectURL(file),a=document.createElement("a");a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}
+    await metaSet("lastBackup",Date.now());showBackup();
+  }catch(e){if(e&&e.name!=="AbortError")toast("Export failed")}
+};
+$("imp").onchange=async e=>{
+  const f=e.target.files[0];e.target.value="";if(!f||!idb)return;
+  if(f.size>5e6){toast("File too large");return}
+  try{
+    const j=JSON.parse(await f.text());const arr=Array.isArray(j.items)?j.items:[];const rows=[];
+    for(const r of arr.slice(0,5000)){const id=/^[\w-]{8,64}$/.test(r.id||"")?r.id:newId();const x=clean(r);if(x.t)rows.push({id,...x})}
+    await dbPutMany(rows);for(const r of rows){const{id,...x}=r;items.set(id,x)}
+    render();toast("Imported "+rows.length+" entries");
+  }catch(err){toast("That file isn't a valid backup")}
+};
+
+(async()=>{
+  try{
+    idb=await openDb();
+    for(const r of await dbAll()){const{id,...x}=r;items.set(id,clean(x))}
+    ready=true;$("add").disabled=false;render();showBackup();
+  }catch(e){$("msg").textContent="This browser won't let the app store data (private browsing mode blocks it). Open it in a normal tab or from the home screen."}
+  /* ask the browser not to clear the log when space runs low */
+  try{if(navigator.storage&&navigator.storage.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist()}catch(e){}
+  const standalone=matchMedia("(display-mode: standalone)").matches||navigator.standalone;
+  if(!standalone&&/iPhone|iPad|iPod/.test(navigator.userAgent)){$("warn").textContent="Add this to your Home Screen (Share → Add to Home Screen) and use it from there. Safari may wipe data for sites you don't visit for a week, but Home Screen apps are exempt.";$("warn").classList.remove("hide")}
+})();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+render();
+}
