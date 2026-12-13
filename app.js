@@ -1,5 +1,6 @@
 "use strict";
 {
+const VERSION="2";
 const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD"],["music","Album","ALB"]];
 const ST={want:"Want to",doing:"In progress",done:"Finished",drop:"Dropped"};
 const $=s=>document.getElementById(s);
@@ -37,6 +38,8 @@ const dbDel=id=>tx("items","readwrite",s=>{s.delete(id)});
 const metaGet=k=>tx("meta","readonly",s=>s.get(k));
 const metaSet=(k,v)=>tx("meta","readwrite",s=>{s.put(v,k)});
 
+const isApp=matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
 let items=new Map(),ftype="",edit=null,rating=0,undo=null,ready=false;
 
 $("types").innerHTML=[["","All"]].concat(TYPES).map(t=>`<button class="chip" type="button" data-t="${t[0]}" aria-pressed="${t[0]===""}">${t[1]}</button>`).join("");
@@ -78,6 +81,8 @@ $("list").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){const it=e.target.close
 $("fx").onclick=()=>$("dlg").close();
 $("fst").onchange=()=>{const done=$("fst").value==="done";if(done&&!$("fd").value)$("fd").value=today();if(!done&&$("fd").value===today())$("fd").value=""};
 
+window.addEventListener("error",e=>toast("Error: "+(e.message||"unknown")));
+window.addEventListener("unhandledrejection",e=>toast("Error: "+((e.reason&&e.reason.message)||e.reason||"unknown")));
 function toast(m,fn){$("tm").textContent=m;undo=fn;$("tu").classList.toggle("hide",!fn);$("toast").style.display="flex";clearTimeout(toast.t);toast.t=setTimeout(()=>{$("toast").style.display="none"},5000)}
 $("tu").onclick=()=>{if(undo)undo();undo=null;$("toast").style.display="none"};
 
@@ -88,16 +93,17 @@ $("f").onsubmit=async e=>{
   const x=clean({t:$("ft").value,type:$("fy").value,st:$("fst").value,r:rating,c:$("fc").value,d:$("fd").value,n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
   if(!x.t)return;
   const id=edit||newId();
-  $("dlg").close();items.set(id,x);render();await put(id,x);
+  $("dlg").close();items.set(id,x);render();await put(id,x);showBackup();
 };
 $("fdel").onclick=async()=>{
   const id=edit,x=items.get(id);$("dlg").close();items.delete(id);render();
   try{await dbDel(id)}catch(e){toast("Could not delete");return}
+  showBackup();
   toast("Deleted “"+x.t.slice(0,30)+"”",()=>{items.set(id,x);render();put(id,x)});
 };
 
 /* ---- backup: a file you keep, made and read entirely on the device ---- */
-async function showBackup(){const t=await metaGet("lastBackup").catch(()=>null);$("bk").textContent=t?"Last backup: "+new Date(t).toLocaleDateString():"No backup yet."}
+async function showBackup(){const t=await metaGet("lastBackup").catch(()=>null);const n=await tx("items","readonly",s=>s.count()).catch(()=>"?");$("bk").textContent=(t?"Last backup: "+new Date(t).toLocaleDateString():"No backup yet.")+" · "+n+" entries saved on this device · "+(isApp?"Home Screen app":"browser")+" · v"+VERSION}
 $("exp").onclick=async()=>{
   const data=JSON.stringify({app:"media-log",v:1,exported:new Date().toISOString(),items:[...items.entries()].map(([id,x])=>({id,...x}))},null,1);
   const name="media-log-"+today()+".json";
@@ -127,8 +133,7 @@ $("imp").onchange=async e=>{
   }catch(e){$("msg").textContent="This browser won't let the app store data (private browsing mode blocks it). Open it in a normal tab or from the home screen."}
   /* ask the browser not to clear the log when space runs low */
   try{if(navigator.storage&&navigator.storage.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist()}catch(e){}
-  const standalone=matchMedia("(display-mode: standalone)").matches||navigator.standalone;
-  if(!standalone&&/iPhone|iPad|iPod/.test(navigator.userAgent)){$("warn").textContent="Add this to your Home Screen (Share → Add to Home Screen) and use it from there. Safari may wipe data for sites you don't visit for a week, but Home Screen apps are exempt.";$("warn").classList.remove("hide")}
+  if(!isApp&&isIOS){$("warn").textContent="You're in Safari, not the Home Screen app. On iPhone they keep separate entries: anything added here won't appear in the Home Screen app (and Safari may wipe it after a week). Open Media log from your Home Screen instead. To move entries: Export backup here, then Import backup in the app.";$("warn").classList.remove("hide")}
 })();
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 render();

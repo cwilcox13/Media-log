@@ -46,3 +46,6 @@ footer .btns{margin-top:8px}
 .hide{display:none!important}
 .lbl{display:inline-flex;align-items:center;font-weight:400}
 .warn{background:light-dark(#fff3d6,#3a2a08);color:var(--ink);border-radius:10px;padding:10px 12px;margin:0 0 12px;font-size:14px}
+.field{display:grid;gap:4px;font-size:14px;font-weight:600}
+.fab:disabled{opacity:.5}
+.warn{font-weight:600}
