@@ -96,3 +96,11 @@ progress{width:100%;height:6px;accent-color:var(--acc)}
 .srow label{display:flex;flex-direction:column;font-size:13px}
 .srow input{width:90px}
 #edlg *{-webkit-tap-highlight-color:transparent}
+.lnk{background:none;border:0;padding:0;color:var(--acc);font:inherit;text-decoration:underline;cursor:pointer;min-height:0}
+.sum summary{cursor:pointer;color:var(--mut);font-size:14px}.sum p{font-size:14px;margin:6px 0}
+.eps.named{grid-template-columns:1fr}
+.eps .chk span{display:flex;flex-direction:column;line-height:1.25}
+.eps .soon{opacity:.6}
+.tvs{display:grid;gap:6px;margin:6px 0}
+.pick{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:none;min-height:44px;cursor:pointer;color:var(--ink)}
+.pick small{color:var(--mut)}

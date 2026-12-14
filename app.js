@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="25";
+const VERSION="26";
 const TYPES=[["film","Movie","MOV"],["show","TV show","TV"],["book","Book","BK"],["manga","Manga","MG"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -17,8 +17,13 @@ const newId=()=>crypto.randomUUID?crypto.randomUUID():[...crypto.getRandomValues
 const toScore=v=>v>0?Math.max(1,Math.min(10,Math.round(v*4)/4)):0;
 const score=v=>v?String(+(+v).toFixed(2)):"";
 /* TV: w = watched episodes {"1x3":"2024-05-01" or "" if the date is unknown}, sl = episodes per season {"1":10} */
-const cleanW=w=>{const o={};if(w&&typeof w==="object")for(const k of Object.keys(w).slice(0,20000)){const m=k.match(/^(\d{1,3})x(\d{1,5})$/);if(m&&+m[2]>0)o[+m[1]+"x"+ +m[2]]=/^\d{4}-\d{2}-\d{2}$/.test(w[k])?w[k]:""}return o};
-const cleanSl=v=>{const o={};if(v&&typeof v==="object")for(const k of Object.keys(v).slice(0,500))if(/^\d{1,3}$/.test(k)&&+v[k]>=0&&+v[k]<=9999)o[+k]=Math.floor(+v[k]);return o};
+const cleanW=w=>{const o={};if(w&&typeof w==="object")for(const k of Object.keys(w).slice(0,20000)){const m=k.match(/^(\d{1,4})x(\d{1,5})$/);if(m&&+m[2]>0)o[+m[1]+"x"+ +m[2]]=/^\d{4}-\d{2}-\d{2}$/.test(w[k])?w[k]:""}return o};
+const cleanSl=v=>{const o={};if(v&&typeof v==="object")for(const k of Object.keys(v).slice(0,500))if(/^\d{1,4}$/.test(k)&&+v[k]>=0&&+v[k]<=9999)o[+k]=Math.floor(+v[k]);return o};
+const isDay=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||"");
+const cleanTv=v=>{if(!v||typeof v!=="object")return null;const str=(x,n)=>String(x||"").slice(0,n);
+  if(v.none)return {none:1,at:+v.at||Date.now()};if(!(+v.id>0))return null;
+  const e={};if(v.e&&typeof v.e==="object")for(const k of Object.keys(v.e).slice(0,20000)){const m=k.match(/^(\d{1,4})x(\d{1,5})$/),t=v.e[k];if(m&&+m[2]>0&&Array.isArray(t))e[+m[1]+"x"+ +m[2]]=[str(t[0],150),isDay(t[1])?t[1]:""]}
+  return {id:Math.floor(+v.id),name:str(v.name,200),net:str(v.net,80),st:str(v.st,30),pr:isDay(v.pr)?v.pr:"",en:isDay(v.en)?v.en:"",gen:(Array.isArray(v.gen)?v.gen:[]).slice(0,8).map(g=>str(g,40)),sum:str(v.sum,3000),rt:Math.min(999,Math.max(0,Math.floor(+v.rt||0))),e,at:+v.at||0}};
 const clean=o=>({
   t:String(o.t||"").trim().slice(0,200),
   type:TYPES.some(x=>x[0]===o.type)?o.type:"other",
@@ -32,6 +37,7 @@ const clean=o=>({
   n:String(o.n||"").slice(0,4000),
   w:cleanW(o.w),sl:cleanSl(o.sl),
   im:/^tt\d{5,10}$/.test(o.im||"")?o.im:"",
+  tv:cleanTv(o.tv),
   at:+o.at||Date.now(),
   up:+o.up||Date.now()
 });
@@ -109,54 +115,142 @@ const openItem=id=>{const x=items.get(id);if(x&&x.type==="show")openEps(id);else
 $("list").onclick=e=>{if(e.target.id==="more"){showMore();return}const nb=e.target.closest("[data-nx]");if(nb){quickMark(nb.dataset.nx);return}const it=e.target.closest(".item");if(it)openItem(it.dataset.id)};
 $("list").onkeydown=e=>{if(e.target.closest("button"))return;if(e.key==="Enter"||e.key===" "){const it=e.target.closest(".item");if(it){e.preventDefault();openItem(it.dataset.id)}}};
 
-/* ---- TV episode tracking (all on the device; episode lists come from your imports or what you add) ---- */
-const seasonsOf=x=>{const n={};for(const [k,v] of Object.entries(x.sl||{}))n[k]=Math.max(n[k]||0,v);for(const k of Object.keys(x.w||{})){const [a,e]=k.split("x").map(Number);n[a]=Math.max(n[a]||0,e)}
+/* ---- TV tracking. Watched episodes live only on this device. Show details and episode lists come from
+   TVmaze (api.tvmaze.com): only the show's IMDb ID or name is sent, never what you watched or rated. ---- */
+const epKey=(a,e)=>a+"x"+e,splitKey=k=>k.split("x").map(Number);
+const seasonsOf=x=>{const n={},bump=(a,e)=>{n[a]=Math.max(n[a]||0,e)};
+  for(const [k,v] of Object.entries(x.sl||{}))bump(+k,v);
+  for(const k of Object.keys(x.w||{}))bump(...splitKey(k));
+  if(x.tv&&x.tv.e)for(const k of Object.keys(x.tv.e))bump(...splitKey(k));
   return Object.keys(n).map(Number).sort((a,b)=>(a===0)-(b===0)||a-b).map(a=>[a,n[a]])};
-function progress(x){let tot=0,seen=0,next=null;const ss=seasonsOf(x).filter(z=>z[0]>0);
-  for(const [a,n] of ss){tot+=n;for(let e=1;e<=n;e++){if((a+"x"+e) in x.w)seen++;else if(!next)next=[a,e]}}
-  return {tot,seen,next,ss}}
+const epInfo=(x,k)=>x.tv&&x.tv.e&&x.tv.e[k];
+/* an episode counts once it has aired; ones you added yourself always count */
+const aired=(x,k)=>{const t=epInfo(x,k);return !t||(!!t[1]&&t[1]<=today())};
+function progress(x){let tot=0,seen=0,next=null,up=null;const ss=seasonsOf(x).filter(z=>z[0]>0);
+  for(const [a,n] of ss)for(let e=1;e<=n;e++){const k=epKey(a,e);
+    if(k in x.w){tot++;seen++}else if(aired(x,k)){tot++;if(!next)next=[a,e]}else if(!up)up=[a,e,(epInfo(x,k)||[])[1]||""]}
+  return {tot,seen,next,up,ss}}
 const epName=(a,e)=>"S"+a+"E"+e;
+const nice=d=>{if(!d)return "";const t=new Date(d+"T12:00:00");return isNaN(t)?d:t.toLocaleDateString([], {day:"numeric",month:"short",year:"numeric"})};
 async function changeShow(id,fn){const x=items.get(id);if(!x)return null;const y=clean({...x,w:{...x.w},sl:{...x.sl},up:Date.now()});fn(y);items.set(id,y);render();if($("edlg").open&&eid===id)drawEps();await put(id,y);return x}
-const watch=(k,d)=>y=>{y.w[k]=d;if(y.st==="want")y.st="doing"};
-async function quickMark(id){const x=items.get(id);const p=x&&progress(x);if(!p||!p.next)return;const k=p.next.join("x");
-  await changeShow(id,watch(k,today()));toast("Watched "+epName(...p.next)+" of “"+x.t.slice(0,30)+"”",()=>{items.set(id,x);render();put(id,x)})}
+/* watching the last episode of a show that has ended marks it Finished */
+function autoFinish(y){if(y.tv&&y.tv.st==="Ended"&&y.st!=="done"&&y.st!=="drop"){const p=progress(y);if(p.tot&&!p.next&&!p.up){y.st="done";if(!y.d)y.d=today()}}}
+const watch=(k,d)=>y=>{y.w[k]=d;if(y.st==="want")y.st="doing";autoFinish(y)};
+async function quickMark(id){const x=items.get(id);const p=x&&progress(x);if(!p||!p.next)return;const k=epKey(...p.next);
+  const y0=await changeShow(id,watch(k,today()));const y=items.get(id);
+  toast("Watched "+epName(...p.next)+" of “"+x.t.slice(0,30)+"”"+(y.st==="done"&&x.st!=="done"?". That's the last one: marked Finished":""),()=>{items.set(id,x);render();put(id,x)})}
 function tvBits(id,x){
-  if(x.type!=="show")return ["",""];const p=progress(x);if(!p.tot)return ["",""];
-  const last=p.ss[p.ss.length-1];
-  const nx=x.st==="drop"?"":p.next?`<button class="nx" type="button" data-nx="${esc(id)}" aria-label="Mark ${epName(...p.next)} watched">✓ ${epName(...p.next)}</button>`:`<span class="caught">Caught up</span>`;
+  if(x.type!=="show")return ["",""];const p=progress(x);
+  const upTxt=p.up?(p.up[2]?epName(p.up[0],p.up[1])+" airs "+nice(p.up[2]):"More episodes announced"):"";
+  if(!p.tot)return [upTxt?" · "+esc(upTxt):"",""];
+  const nx=x.st==="drop"||x.st==="done"&&!p.next?"":p.next?`<button class="nx" type="button" data-nx="${esc(id)}" aria-label="Mark ${epName(...p.next)} watched">✓ ${epName(...p.next)}</button>`:`<span class="caught">Caught up${upTxt?" · "+esc(upTxt):""}</span>`;
   return [` · ${p.seen}/${p.tot} episodes${nx}`,`<progress max="${p.tot}" value="${p.seen}" aria-label="${p.seen} of ${p.tot} episodes watched"></progress>`];
 }
-let eid=null,openS=new Set();
-function openEps(id){eid=id;const p=progress(items.get(id));openS=new Set([p.next?p.next[0]:p.ss.length?p.ss[p.ss.length-1][0]:1]);drawEps();$("edlg").showModal()}
+
+/* -- TVmaze -- */
+const TVM="https://api.tvmaze.com";
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const plain=h=>{try{const d=new DOMParser().parseFromString(String(h||""),"text/html");d.querySelectorAll("script,style").forEach(n=>n.remove());return (d.body.textContent||"").trim()}catch(e){return ""}};
+async function tvGet(path,tries=0){
+  const r=await fetch(TVM+path,{credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store"});
+  if(r.status===404)return null;
+  if(r.status===429&&tries<4){await sleep(2500*(tries+1));return tvGet(path,tries+1)}
+  if(!r.ok)throw new Error("TVmaze answered "+r.status);
+  return r.json();
+}
+function tvFrom(j){
+  const e={};for(const ep of (j._embedded&&j._embedded.episodes)||[]){if(!(ep&&ep.season>=0&&ep.number>0))continue;e[epKey(ep.season,ep.number)]=[String(ep.name||"").slice(0,150),/^\d{4}-\d{2}-\d{2}$/.test(ep.airdate)?ep.airdate:""]}
+  return {id:j.id,name:j.name,net:(j.network&&j.network.name)||(j.webChannel&&j.webChannel.name)||"",st:j.status||"",pr:j.premiered||"",en:j.ended||"",gen:j.genres||[],sum:plain(j.summary),rt:j.averageRuntime||j.runtime||0,e,at:Date.now()};
+}
+const tvLoad=async tid=>{const j=await tvGet("/shows/"+(+tid)+"?embed=episodes");return j&&tvFrom(j)};
+const nameKey=s=>String(s||"").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g,"").replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();
+async function tvFind(x){
+  if(x.im){const j=await tvGet("/lookup/shows?imdb="+encodeURIComponent(x.im));if(j&&j.id)return j.id}
+  const r=await tvGet("/search/shows?q="+encodeURIComponent(x.t))||[];const k=nameKey(x.t);
+  const hit=r.find(h=>h.show&&nameKey(h.show.name)===k)||r[0];return hit&&hit.show?hit.show.id:null;
+}
+async function fetchTv(id,pick){
+  const x=items.get(id);if(!x||x.type!=="show")return;
+  const tid=pick||(x.tv&&x.tv.id)||await tvFind(x);
+  const tv=tid?await tvLoad(tid):null;
+  const cur=items.get(id);if(!cur)return;
+  const y=clean({...cur,tv:tv||{none:1,at:Date.now()}});
+  if(tv)autoFinish(y);
+  items.set(id,y);render();if(eid===id&&$("edlg").open)drawEps();await put(id,y);
+}
+const tvQ=[];let tvBusy=false,tvErr="";
+const stale=x=>x.type==="show"&&(!x.tv||(x.tv.none?Date.now()-x.tv.at>7*864e5:x.tv.st!=="Ended"&&Date.now()-x.tv.at>2*864e5));
+function queueTv(ids,front){for(const id of ids){const i=tvQ.indexOf(id);if(i>=0)tvQ.splice(i,1);front?tvQ.unshift(id):tvQ.push(id)}if(!tvBusy)runTv()}
+async function runTv(){
+  tvBusy=true;tvErr="";
+  while(tvQ.length){
+    if(!navigator.onLine){tvErr="offline";break}
+    const id=tvQ[0];
+    try{await fetchTv(id);tvQ.shift()}catch(e){tvErr=e.message||"failed";break} /* leave the rest for next time the app opens */
+    if(eid&&$("edlg").open)drawEps();
+    await sleep(600);
+  }
+  tvBusy=false;if(eid&&$("edlg").open)drawEps();setTimeout(maybeReload,0);
+}
+function queueStale(){queueTv([...items].filter(([,x])=>stale(x)).sort((a,b)=>b[1].up-a[1].up).map(([id])=>id))}
+
+/* -- Episodes screen -- */
+let eid=null,openS=new Set(),eSearch=null;
+function openEps(id){eid=id;eSearch=null;const x=items.get(id),p=progress(x);openS=new Set([p.next?p.next[0]:p.up?p.up[0]:p.ss.length?p.ss[p.ss.length-1][0]:1]);drawEps();$("edlg").showModal();
+  if(stale(x))queueTv([id],true)}
 function drawEps(){
   /* let a half-edited box finish its own change before it is redrawn */
   const fa=document.activeElement;if(fa&&$("eseas").contains(fa))fa.blur();
   const x=items.get(eid);if(!x){$("edlg").close();return}
-  const p=progress(x),last=p.ss[p.ss.length-1];
+  const p=progress(x),last=p.ss[p.ss.length-1],tv=x.tv&&!x.tv.none?x.tv:null,busy=tvQ.includes(eid);
   $("et").textContent=x.t;
-  $("eprog").textContent=(p.tot?p.seen+" of "+p.tot+" episodes watched":"No episodes yet. Tap + Add season, then set how many episodes it has.")+" · "+ST[x.st];
+  const yrs=tv&&tv.pr?tv.pr.slice(0,4)+(tv.en?(tv.en.slice(0,4)!==tv.pr.slice(0,4)?"–"+tv.en.slice(0,4):""):tv.st==="Running"?"–":""):"";
+  $("einfo").innerHTML=tv?`<p class="src">${esc([tv.net,yrs,tv.st==="Running"?"Still running":tv.st==="Ended"?"Ended":tv.st,tv.rt?tv.rt+" min":"",(tv.gen||[]).join(", ")].filter(Boolean).join(" · "))}</p>
+      ${tv.sum?`<details class="sum"><summary>About</summary><p>${esc(tv.sum)}</p></details>`:""}
+      <p class="src">Show details from TVmaze${tv.name&&nameKey(tv.name)!==nameKey(x.t)?" (matched as “"+esc(tv.name)+"”)":""} · updated ${esc(nice(new Date(tv.at).toISOString().slice(0,10)))} <button class="lnk" type="button" data-tv="refresh">Refresh</button> <button class="lnk" type="button" data-tv="search">Wrong show?</button></p>`
+    :busy?`<p class="src">Looking up episodes on TVmaze…</p>`
+    :x.tv&&x.tv.none?`<p class="src">TVmaze didn't find this show. <button class="lnk" type="button" data-tv="search">Search by another name</button></p>`
+    :`<p class="src">${tvErr==="offline"?"Offline: episodes will be looked up when you're online.":tvErr?"Couldn't reach TVmaze. ":""}<button class="lnk" type="button" data-tv="refresh">Look up episodes</button></p>`;
+  if(eSearch)$("einfo").innerHTML+=`<div class="tvs"><div class="row"><input id="eq" value="${esc(eSearch.q)}" aria-label="Show name" autocomplete="off"><button class="btn" type="button" data-tv="go">Search</button></div>${eSearch.busy?'<p class="src">Searching…</p>':eSearch.err?`<p class="src">${esc(eSearch.err)}</p>`:eSearch.res?eSearch.res.length?eSearch.res.map(s=>`<button class="pick" type="button" data-pick="${+s.id}"><b>${esc(s.name)}</b><small>${esc([s.premiered?s.premiered.slice(0,4):"",(s.network&&s.network.name)||(s.webChannel&&s.webChannel.name)||"",s.status].filter(Boolean).join(" · "))}</small></button>`).join(""):'<p class="src">No shows found.</p>':""}</div>`;
+  $("eprog").textContent=(p.tot?p.seen+" of "+p.tot+" episodes watched":tv?"No episodes have aired yet.":"No episodes yet.")+" · "+ST[x.st]+(p.up&&p.up[2]?" · "+epName(p.up[0],p.up[1])+" airs "+nice(p.up[2]):"");
   $("epb").max=p.tot||1;$("epb").value=p.seen;
-  $("enext").innerHTML=p.next?`<button class="btn pri" type="button" data-mk="${p.next.join("x")}">✓ Watched ${epName(...p.next)}</button>`
-    :last?`<span class="src">All listed episodes watched. If more are out:</span><button class="btn" type="button" data-mk="${last[0]}x${last[1]+1}">✓ ${epName(last[0],last[1]+1)}</button><button class="btn" type="button" data-mk="${last[0]+1}x1">✓ ${epName(last[0]+1,1)}</button>`:"";
-  $("eseas").innerHTML=seasonsOf(x).map(([a,n])=>{let c=0;const eps=[];
-    for(let e=1;e<=n;e++){const k=a+"x"+e,on=k in x.w;if(on)c++;eps.push(`<label class="chk"><input type="checkbox" data-ep="${k}"${on?" checked":""}> E${e}${on&&x.w[k]?` <small>${esc(x.w[k])}</small>`:""}</label>`)}
-    return `<details data-s="${a}"${openS.has(a)?" open":""}><summary>${a?"Season "+a:"Specials"}<small>${c}/${n} watched</small></summary><div class="eps">${eps.join("")}</div>
-      <div class="srow"><label>Episodes<input type="number" inputmode="numeric" min="0" max="9999" data-sl="${a}" value="${n}"></label>${n?`<button class="btn" type="button" data-all="${a}">${c===n?"Unmark all":"Mark all watched"}</button>`:""}<button class="btn" type="button" data-addep="${a}">+ Add episode</button></div></details>`}).join("");
+  $("enext").innerHTML=p.next?`<button class="btn pri" type="button" data-mk="${epKey(...p.next)}">✓ Watched ${epName(...p.next)}${epInfo(x,epKey(...p.next))&&epInfo(x,epKey(...p.next))[0]?" · "+esc(epInfo(x,epKey(...p.next))[0]):""}</button>`
+    :last&&!tv&&!busy?`<span class="src">All listed episodes watched. If more are out:</span><button class="btn" type="button" data-mk="${epKey(last[0],last[1]+1)}">✓ ${epName(last[0],last[1]+1)}</button><button class="btn" type="button" data-mk="${epKey(last[0]+1,1)}">✓ ${epName(last[0]+1,1)}</button>`:"";
+  $("eseas").innerHTML=seasonsOf(x).map(([a,n])=>{let c=0,av=0;const eps=[];
+    for(let e=1;e<=n;e++){const k=epKey(a,e),on=k in x.w,inf=epInfo(x,k),ok=aired(x,k);if(on)c++;if(on||ok)av++;
+      const when=on?(x.w[k]?"Watched "+nice(x.w[k]):"Watched"):inf&&inf[1]?(ok?"Aired ":"Airs ")+nice(inf[1]):inf?"Date not announced":"";
+      eps.push(`<label class="chk${ok||on?"":" soon"}"><input type="checkbox" data-ep="${k}"${on?" checked":""}><span>E${e}${inf&&inf[0]?" · "+esc(inf[0]):""}${when?`<small>${esc(when)}</small>`:""}</span></label>`)}
+    return `<details data-s="${a}"${openS.has(a)?" open":""}><summary>${a?"Season "+a:"Specials"}<small>${c}/${av} watched${n>av?" · "+(n-av)+" upcoming":""}</small></summary><div class="eps${tv?" named":""}">${eps.join("")}</div>
+      <div class="srow">${tv?"":`<label>Episodes<input type="number" inputmode="numeric" min="0" max="9999" data-sl="${a}" value="${n}"></label>`}${av?`<button class="btn" type="button" data-all="${a}">${c>=av?"Unmark all":"Mark all watched"}</button>`:""}${tv?"":`<button class="btn" type="button" data-addep="${a}">+ Add episode</button>`}</div></details>`}).join("");
+  $("eadds").classList.toggle("hide",!!tv);
 }
 const countOf=(x,a)=>(seasonsOf(x).find(z=>z[0]===a)||[0,0])[1];
-$("eseas").addEventListener("toggle",e=>{const d=e.target.closest&&e.target.closest("details");if(d){const a=+d.dataset.s;d.open?openS.add(a):openS.delete(a)}},true);
-$("edlg").addEventListener("click",e=>{const b=e.target.closest("button");if(!b||!eid)return;const d=b.dataset;
-  if(d.mk){openS.add(+d.mk.split("x")[0]);changeShow(eid,watch(d.mk,today()))}
-  else if(d.all){const a=+d.all,x=items.get(eid),n=countOf(x,a);let all=true;for(let i=1;i<=n;i++)if(!((a+"x"+i) in x.w))all=false;
+async function tvSearch(q){eSearch={q,busy:true};drawEps();
+  try{const r=await tvGet("/search/shows?q="+encodeURIComponent(q))||[];eSearch={q,res:r.slice(0,8).map(h=>h.show).filter(Boolean)}}
+  catch(e){eSearch={q,err:navigator.onLine?"Couldn't reach TVmaze.":"You're offline."}}
+  if($("edlg").open)drawEps();
+}
+$("eseas").addEventListener("toggle",e=>{const d=e.target.closest&&e.target.closest("details");if(d&&d.dataset.s!=null){const a=+d.dataset.s;d.open?openS.add(a):openS.delete(a)}},true);
+$("edlg").addEventListener("click",async e=>{const b=e.target.closest("button");if(!b||!eid)return;const d=b.dataset,id=eid;
+  if(d.mk){openS.add(splitKey(d.mk)[0]);changeShow(id,watch(d.mk,today()))}
+  else if(d.all){const a=+d.all,x=items.get(id),n=countOf(x,a);const ks=[];for(let i=1;i<=n;i++){const k=epKey(a,i);if(k in x.w||aired(x,k))ks.push(k)}const all=ks.every(k=>k in x.w);
     /* marking a whole season at once: the date is left unknown rather than claiming today */
-    changeShow(eid,y=>{for(let i=1;i<=n;i++){const k=a+"x"+i;if(all)delete y.w[k];else if(!(k in y.w))y.w[k]=""}if(!all&&y.st==="want")y.st="doing"});
-    if(all)toast("Unmarked season "+a,()=>{items.set(eid,x);render();drawEps();put(eid,x)})}
-  else if(d.addep){const a=+d.addep;changeShow(eid,y=>{y.sl[a]=countOf(y,a)+1})}
+    changeShow(id,y=>{for(const k of ks){if(all)delete y.w[k];else if(!(k in y.w))y.w[k]=""}if(!all){if(y.st==="want")y.st="doing";autoFinish(y)}});
+    if(all)toast("Unmarked season "+a,()=>{items.set(id,x);render();drawEps();put(id,x)})}
+  else if(d.addep){const a=+d.addep;changeShow(id,y=>{y.sl[a]=countOf(y,a)+1})}
+  else if(d.tv==="refresh"){queueTv([id],true);drawEps()}
+  else if(d.tv==="search"){tvSearch(items.get(id).t)}
+  else if(d.tv==="go"){const q=$("eq").value.trim();if(q)tvSearch(q)}
+  else if(d.pick){eSearch=null;const old=items.get(id);
+    /* a different show: forget the old episode list (your ticks stay) */
+    const y=clean({...old,tv:{id:+d.pick,none:0,at:0,e:{}}});items.set(id,y);await put(id,y);
+    try{await fetchTv(id,+d.pick)}catch(err){toast("Couldn't reach TVmaze")}drawEps()}
 });
+$("einfo").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.id==="eq"){e.preventDefault();const q=e.target.value.trim();if(q)tvSearch(q)}});
 $("eseas").addEventListener("change",e=>{const t=e.target,d=t.dataset;
   if(d.ep){const on=t.checked;changeShow(eid,on?watch(d.ep,today()):y=>{delete y.w[d.ep]})}
   else if(d.sl!=null){const v=Math.max(0,Math.min(9999,parseInt(t.value,10)||0)),a=+d.sl,x=items.get(eid);
-    let hi=0;for(const k of Object.keys(x.w)){const [s2,e2]=k.split("x").map(Number);if(s2===a)hi=Math.max(hi,e2)}
+    let hi=0;for(const k of Object.keys(x.w)){const [s2,e2]=splitKey(k);if(s2===a)hi=Math.max(hi,e2)}
     if(v<hi)toast("Season "+a+" has episode "+hi+" marked watched, so it can't have fewer episodes. Untick it first.");
     changeShow(eid,y=>{y.sl[a]=v})}
 });
@@ -165,7 +259,7 @@ $("eadds").onclick=()=>{const x=items.get(eid);if(!x)return;const a=seasonsOf(x)
 $("ex").onclick=()=>$("edlg").close();
 $("eedit").onclick=()=>openForm(eid);
 $("dlg").addEventListener("close",()=>{if($("edlg").open)drawEps()});
-$("edlg").addEventListener("close",()=>{eid=null;setTimeout(maybeReload,0)});
+$("edlg").addEventListener("close",()=>{eid=null;eSearch=null;setTimeout(maybeReload,0)});
 $("fx").onclick=()=>$("dlg").close();
 $("fst").onchange=()=>{const done=$("fst").value==="done";if(done&&!$("fd").value)$("fd").value=today();if(!done&&$("fd").value===today())$("fd").value=""};
 
@@ -181,7 +275,10 @@ $("f").onsubmit=async e=>{
   const x=clean({...(old||{}),t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,c:$("fc").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
   if(!x.t)return;
   const id=edit||newId();
+  const look=x.type==="show"&&(!old||old.type!=="show"||!x.tv||(old.t!==x.t&&!x.im));
+  if(look&&old&&old.t!==x.t&&!x.im)x.tv=null;
   $("dlg").close();items.set(id,x);render();await put(id,x);showBackup();
+  if(look)queueTv([id],true);
 };
 $("fdel").onclick=async()=>{
   const id=edit,x=items.get(id);$("dlg").close();items.delete(id);render();
@@ -652,6 +749,7 @@ $("igo").onclick=async()=>{
   $("igo").disabled=true;
   try{await dbPutMany(rows.concat(changed))}catch(e){toast("Could not save on this device");$("igo").disabled=false;return}
   for(const r of rows.concat(changed)){const{id,...x}=r;items.set(id,x)}
+  queueTv(rows.concat(changed).filter(r=>r.type==="show"&&!(r.tv&&r.tv.id)).map(r=>r.id));
   if(rows.length){importLog.unshift({id:ib,name:cut(imp.name||"Pasted list",120),at:now});importLog=importLog.slice(0,200);metaSet("imports",importLog).catch(()=>{})}
   $("idlg").close();render();showBackup();
   const msg=[];if(rows.length)msg.push("Imported "+rows.length+(rows.length===1?" entry":" entries"));if(upd.size)msg.push((msg.length?"updated ":"Updated ")+upd.size+(upd.size===1?" rating":" ratings"));if(eps.size)msg.push((msg.length?"added episodes to ":"Added episodes to ")+eps.size+(eps.size===1?" show":" shows"));
@@ -669,6 +767,7 @@ $("igo").onclick=async()=>{
     for(const r of await dbAll()){const{id,...x}=r;const c=clean(x);items.set(id,c);if(!("s" in r)||"r" in r)old.push({id,...c})}
     if(old.length)dbPutMany(old).catch(()=>{}); /* save star ratings converted to 1–10 */
     ready=true;$("add").disabled=false;render();showBackup();
+    queueStale();document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&!tvBusy)queueStale()});window.addEventListener("online",()=>{if(!tvBusy)queueStale()});
     metaGet("imports").then(v=>{if(Array.isArray(v))importLog=v.filter(l=>l&&typeof l.id==="string")}).catch(()=>{});
     Promise.all([metaGet("importExclude"),metaGet("importInclude")]).then(([ex,inc])=>{
       if(Array.isArray(ex))excl=new Set(ex);
@@ -681,7 +780,7 @@ $("igo").onclick=async()=>{
 })();
 /* ---- updates: check whenever the app is opened or brought back, reload once a new version is ready ---- */
 let updateReady=false;
-function maybeReload(){if(updateReady&&!writing&&!$("dlg").open&&!$("idlg").open&&!$("sdlg").open&&!$("cdlg").open&&!$("edlg").open){updateReady=false;location.reload()}}
+function maybeReload(){if(updateReady&&!writing&&!$("dlg").open&&!$("idlg").open&&!$("sdlg").open&&!$("cdlg").open&&!$("edlg").open&&!tvBusy){updateReady=false;location.reload()}}
 if("serviceWorker" in navigator){
   let hadController=!!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!hadController){hadController=true;return}updateReady=true;maybeReload()});

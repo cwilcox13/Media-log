@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src https://en.wikipedia.org; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src https://en.wikipedia.org https://api.tvmaze.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#4a0f24">
@@ -76,13 +76,13 @@
   </section>
   <section class="grid">
     <h3>Privacy</h3>
-    <p class="src">Your entries are never sent anywhere. The only thing that leaves the phone is what you type in the Title box, sent to Wikipedia to suggest titles.</p>
+    <p class="src">Your entries are never sent anywhere. Two things leave the phone: what you type in the Title box, sent to Wikipedia to suggest titles, and the names or IMDb IDs of TV shows in your log, sent to TVmaze to get their seasons and episodes. Neither sees what you watched, rated or wrote.</p>
   </section>
 </form></dialog>
 
 <dialog id="edlg"><form method="dialog" class="grid">
   <div class="top"><h2 id="et">Episodes</h2><button class="btn" id="ex" type="button">Done</button></div>
-  <p class="src" id="eprog"></p><progress id="epb" max="1" value="0"></progress>
+  <div id="einfo"></div><p class="src" id="eprog"></p><progress id="epb" max="1" value="0"></progress>
   <div id="enext" class="btns"></div>
   <div id="eseas"></div>
   <div class="btns"><button class="btn" id="eadds" type="button">+ Add season</button><button class="btn" id="eedit" type="button">Edit details</button></div>
