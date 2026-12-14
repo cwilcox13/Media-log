@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="19";
+const VERSION="20";
 const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["manga","Manga","MG"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -22,6 +22,7 @@ const clean=o=>({
   c:String(o.c||"").slice(0,120),
   se:String(o.se||"").trim().slice(0,150),
   sn:String(o.sn??"").trim().slice(0,12),
+  ib:/^[\w-]{1,64}$/.test(o.ib||"")?o.ib:"", /* which import created it, if any */
   d:/^\d{4}-\d{2}-\d{2}$/.test(o.d||"")?o.d:"",
   n:String(o.n||"").slice(0,4000),
   at:+o.at||Date.now(),
@@ -104,7 +105,7 @@ $("fst").onchange=()=>{const done=$("fst").value==="done";if(done&&!$("fd").valu
 
 window.addEventListener("error",e=>toast("Error: "+(e.message||"unknown")));
 window.addEventListener("unhandledrejection",e=>toast("Error: "+((e.reason&&e.reason.message)||e.reason||"unknown")));
-function toast(m,fn){$("tm").textContent=m;undo=fn;$("tu").classList.toggle("hide",!fn);$("toast").style.display="flex";clearTimeout(toast.t);toast.t=setTimeout(()=>{$("toast").style.display="none"},5000)}
+function toast(m,fn,ms){$("tm").textContent=m;undo=fn;$("tu").classList.toggle("hide",!fn);$("toast").style.display="flex";clearTimeout(toast.t);toast.t=setTimeout(()=>{$("toast").style.display="none"},ms||5000)}
 $("tu").onclick=()=>{if(undo)undo();undo=null;$("toast").style.display="none"};
 
 async function put(id,x){try{await dbPut(id,x)}catch(e){toast("Could not save on this device")}}
@@ -479,7 +480,49 @@ async function restoreBackup(arr){
   for(const r of rows){const{id,...x}=r;items.set(id,x)}
   $("idlg").close();render();showBackup();toast("Restored "+rows.length+(rows.length===1?" entry":" entries")+" from backup");
 }
-$("set").onclick=()=>{showBackup();$("sdlg").showModal()};
+/* ---- past imports: list them and delete everything one created ---- */
+let importLog=[],groups=[],pendingDel=null;
+function importGroups(){
+  const tagged=new Map(),loose=[];
+  for(const [id,x] of items){if(x.ib){if(!tagged.has(x.ib))tagged.set(x.ib,[]);tagged.get(x.ib).push(id)}else loose.push([id,x])}
+  const out=[...tagged].map(([ib,ids])=>{const l=importLog.find(l=>l.id===ib);return {ib,ids,name:l?l.name:"",at:l?l.at:Math.max(...ids.map(id=>items.get(id).at))}});
+  /* imports from before this was recorded: an import saves its entries within moments of each other,
+     which nobody does by hand, so entries created less than 3 seconds apart are grouped */
+  loose.sort((a,b)=>b[1].at-a[1].at);let cur=[];
+  const flush=()=>{if(cur.length>=2)out.push({ids:cur.map(e=>e[0]),name:"",at:cur[0][1].at,guess:true});cur=[]};
+  for(const e of loose){if(cur.length&&cur[cur.length-1][1].at-e[1].at>3000)flush();cur.push(e)}flush();
+  return out.sort((a,b)=>b.at-a.at);
+}
+function drawImports(){
+  groups=importGroups();
+  $("imps").innerHTML=groups.length?groups.map((g,i)=>{
+    const xs=g.ids.map(id=>items.get(id)).sort((a,b)=>b.at-a.at),edited=xs.filter(x=>x.up!==x.at).length;
+    const when=new Date(g.at).toLocaleString([], {dateStyle:"medium",timeStyle:"short"});
+    return `<div class="imp"><div><b>${esc(g.name||"Earlier import")}</b><small>${esc(when)} · ${g.ids.length} ${g.ids.length===1?"entry":"entries"}${edited?` · ${edited} edited since`:""}</small><small>${esc(xs.slice(0,3).map(x=>x.t).join(", "))}${xs.length>3?"…":""}</small></div><button class="btn del" type="button" data-g="${i}">Delete</button></div>`}).join("")
+    :'<p class="src">No imported entries.</p>';
+}
+$("imps").onclick=e=>{
+  const b=e.target.closest("button[data-g]");if(!b)return;const g=groups[+b.dataset.g];if(!g)return;
+  const xs=g.ids.map(id=>items.get(id)),edited=xs.filter(x=>x.up!==x.at).length;
+  pendingDel=g;
+  $("ctext").textContent="Delete all "+g.ids.length+(g.ids.length===1?" entry":" entries")+" from "+(g.name?"“"+g.name+"”":"this import")+"?"+(edited?" This includes "+edited+" you've edited since.":"")+" Entries already in your log before this import are not touched. You can undo right after.";
+  $("cgo").textContent="Delete "+g.ids.length+(g.ids.length===1?" entry":" entries");
+  $("cdlg").showModal();
+};
+$("cx").onclick=()=>{pendingDel=null;$("cdlg").close()};
+$("cgo").onclick=async()=>{
+  const g=pendingDel;pendingDel=null;$("cdlg").close();if(!g)return;
+  const gone=g.ids.map(id=>({id,...items.get(id)})),log=importLog.slice();
+  try{await tx("items","readwrite",s=>{for(const r of gone)s.delete(r.id)})}catch(e){toast("Could not delete");return}
+  for(const r of gone)items.delete(r.id);
+  if(g.ib){importLog=importLog.filter(l=>l.id!==g.ib);metaSet("imports",importLog).catch(()=>{})}
+  $("sdlg").close();render();showBackup();
+  toast("Deleted "+gone.length+(gone.length===1?" entry":" entries"),async()=>{
+    try{await dbPutMany(gone)}catch(e){toast("Could not restore");return}
+    for(const r of gone){const{id,...x}=r;items.set(id,x)}importLog=log;metaSet("imports",importLog).catch(()=>{});render();showBackup();
+  },12000);
+};
+$("set").onclick=()=>{showBackup();drawImports();$("sdlg").showModal()};
 $("sx").onclick=()=>$("sdlg").close();
 $("imp").onclick=()=>{$("sdlg").close();imp=null;$("iupd").checked=false;$("ipaste").value="";$("ierr").classList.add("hide");$("is2").classList.add("hide");$("is1").classList.remove("hide");$("idlg").showModal()};
 $("ix").onclick=()=>$("idlg").close();
@@ -509,12 +552,13 @@ function showTypeStatusOptions(){
 }
 $("igo").onclick=async()=>{
   const {add,upd}=importPlan();if(!add.length&&!upd.size)return;
-  const rows=add.map(x=>({id:newId(),...x})),now=Date.now();
+  const ib=newId(),now=Date.now(),rows=add.map(x=>({id:newId(),...x,ib}));
   const before=[...upd.keys()].map(id=>({id,...items.get(id)}));
   const changed=[...upd].map(([id,u])=>({id,...items.get(id),s:u.s,up:now}));
   $("igo").disabled=true;
   try{await dbPutMany(rows.concat(changed))}catch(e){toast("Could not save on this device");$("igo").disabled=false;return}
   for(const r of rows.concat(changed)){const{id,...x}=r;items.set(id,x)}
+  if(rows.length){importLog.unshift({id:ib,name:cut(imp.name||"Pasted list",120),at:now});importLog=importLog.slice(0,200);metaSet("imports",importLog).catch(()=>{})}
   $("idlg").close();render();showBackup();
   const msg=[];if(rows.length)msg.push("Imported "+rows.length+(rows.length===1?" entry":" entries"));if(changed.length)msg.push((msg.length?"updated ":"Updated ")+changed.length+(changed.length===1?" rating":" ratings"));
   toast(msg.join(", "),async()=>{
@@ -531,6 +575,7 @@ $("igo").onclick=async()=>{
     for(const r of await dbAll()){const{id,...x}=r;const c=clean(x);items.set(id,c);if(!("s" in r)||"r" in r)old.push({id,...c})}
     if(old.length)dbPutMany(old).catch(()=>{}); /* save star ratings converted to 1–10 */
     ready=true;$("add").disabled=false;render();showBackup();
+    metaGet("imports").then(v=>{if(Array.isArray(v))importLog=v.filter(l=>l&&typeof l.id==="string")}).catch(()=>{});
     Promise.all([metaGet("importExclude"),metaGet("importInclude")]).then(([ex,inc])=>{
       if(Array.isArray(ex))excl=new Set(ex);
       else if(Array.isArray(inc))excl=new Set(["film","show","book","game"].filter(t=>!inc.includes(t))); /* from the older saved choice */
@@ -542,7 +587,7 @@ $("igo").onclick=async()=>{
 })();
 /* ---- updates: check whenever the app is opened or brought back, reload once a new version is ready ---- */
 let updateReady=false;
-function maybeReload(){if(updateReady&&!writing&&!$("dlg").open&&!$("idlg").open&&!$("sdlg").open){updateReady=false;location.reload()}}
+function maybeReload(){if(updateReady&&!writing&&!$("dlg").open&&!$("idlg").open&&!$("sdlg").open&&!$("cdlg").open){updateReady=false;location.reload()}}
 if("serviceWorker" in navigator){
   let hadController=!!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!hadController){hadController=true;return}updateReady=true;maybeReload()});
