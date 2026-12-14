@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="38";
+const VERSION="39";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -130,6 +130,7 @@ function render(){
   /* the numbers describe what's on screen: this tab and category (or search) */
   const all=a.map(([,x])=>x),rated=all.filter(x=>x.s);
   $("stats").innerHTML=[[all.length,"Entries"],[rated.length?score(rated.reduce((n,x)=>n+x.s,0)/rated.length):"–","Average rating"],[rated.length,"Rated"]].map(s=>`<div><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
+  if(ready)lookNote();
   if(ready){const others=TORDER.filter(t=>t!==tab&&n[t]);
     $("msg").innerHTML=!items.size?"Nothing logged yet. Tap + Add to log your first movie, book or game."
       :others.length?(q?"Nothing matches here. ":emptyTxt()+" ")+others.map(t=>`<button class="lnk" type="button" data-go="${t}">${n[t]} in ${TABN[t]}</button>`).join(" · ")
@@ -144,7 +145,7 @@ function sortOpts(){const searching=!!$("q").value.trim(),sig=tab+"|"+ftype+"|"+
   const ok=k=>k==="rate"?tab!=="now":k==="date"?tab==="done":k==="series"?!searching&&!!SERIES[ftype]:true;
   $("so").innerHTML=SORTS.filter(s=>ok(s[0])).map(s=>`<option value="${s[0]}">${s[1]}</option>`).join("");
   $("so").value=ok(sorts[tab])?sorts[tab]:"upd";if(!$("so").value)$("so").value="upd"}
-$("so").onchange=()=>{sorts[tab]=$("so").value;try{localStorage.setItem("sorts",JSON.stringify(sorts))}catch(e){}resetRender()};
+$("so").onchange=()=>{setTimeout(()=>{lookNote();if(/^rel/.test($("so").value)&&!pBusy)queueAllPosters()},0);sorts[tab]=$("so").value;try{localStorage.setItem("sorts",JSON.stringify(sorts))}catch(e){}resetRender()};
 function setTab(t){tab=t;try{localStorage.setItem("tab",t)}catch(e){}
   $("fs").classList.toggle("hide",TABS[t].length<2);
   for(const b of $("tnow").parentNode.children){const on=b.dataset.tab===t;b.setAttribute("aria-selected",on);b.tabIndex=on?0:-1}
@@ -154,7 +155,7 @@ $("tnow").parentNode.onclick=e=>{const b=e.target.closest("[data-tab]");if(b&&b.
 $("tnow").parentNode.onkeydown=e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();const i=TORDER.indexOf(tab)+(e.key==="ArrowRight"?1:-1);setTab(TORDER[(i+3)%3]);$({now:"tnow",doing:"tdoing",done:"tdone"}[tab]).focus()}};
 $("msg").onclick=e=>{const b=e.target.closest("[data-go]");if(b)setTab(b.dataset.go)};
 setTab(tab);
-$("types").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;ftype=b.dataset.t;try{localStorage.setItem("type",ftype)}catch(e){}if($("q").value){$("q").value=""}shown=PAGE;render()};
+$("types").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;ftype=b.dataset.t;setTimeout(()=>{lookNote();if(typeof pQ!=="undefined"&&pQ.length)queueAllPosters()},0);try{localStorage.setItem("type",ftype)}catch(e){}if($("q").value){$("q").value=""}shown=PAGE;render()};
 
 function openForm(id){
   edit=id;
@@ -275,12 +276,12 @@ const tidy=s=>nameKey(String(s||"").replace(/\s*\([^)]*\)\s*$/,""));
 async function wikiFind(x){
   const k=KIND[x.type];if(!k)return {};
   const u="https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&redirects=1&prop=description|pageimages&piprop=thumbnail&pithumbsize=300&pilicense=any&generator=search&gsrlimit=10&gsrsearch="+encodeURIComponent(x.t+" "+k.k);
-  const r=await fetch(u,{credentials:"omit",referrerPolicy:"no-referrer"});if(!r.ok)throw new Error("Wikipedia answered "+r.status);
+  const r=await fetch(u,{credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout?AbortSignal.timeout(15000):undefined});if(!r.ok)throw new Error("Wikipedia answered "+r.status);
   const pages=((await r.json()).query||{}).pages||[];const want=tidy(x.t),who=nameKey(x.c).split(" ").pop();
   let best=null,bs=0;
   for(const pg of pages){if(!pg.description||classify(pg.description)!==x.type||tidy(pg.title)!==want)continue;
     const sc=2+(who&&nameKey(pg.description).includes(who)?1:0)+(pg.thumbnail?.5:0)-(pg.index||0)/100;if(sc>bs){bs=sc;best=pg}}
-  return best?{thumb:best.thumbnail&&IMGHOST.test(best.thumbnail.source)?best.thumbnail.source:"",year:yearOf(best.description)}:{};
+  return best?{thumb:best.thumbnail&&IMGHOST.test(best.thumbnail.source)?best.thumbnail.source:"",year:yearOf(best.description)||yearOf((best.title.match(/\(([^)]*)\)\s*$/)||[])[1])}:{};
 }
 async function fetchPoster(id){
   let x=items.get(id);if(!x)return;const needP=wantPoster(id,x),needY=wantYear(x);if(!needP&&!needY)return;
@@ -310,15 +311,27 @@ const pQ=[];let pBusy=false;
 function queuePosters(ids,front){for(const id of ids){const i=pQ.indexOf(id);if(i>=0)pQ.splice(i,1);front?pQ.unshift(id):pQ.push(id)}if(!pBusy)runPosters()}
 async function runPosters(){
   pBusy=true;
-  const worker=async()=>{while(pQ.length&&navigator.onLine){const id=pQ.shift();try{await fetchPoster(id)}catch(e){pQ.unshift(id);return}if($("sdlg").open)showPosterStats();await sleep(150)}};
+  let fails=0;
+  const worker=async()=>{while(pQ.length&&navigator.onLine&&fails<8){const id=pQ.shift();
+    try{await fetchPoster(id);fails=0}catch(e){if(!navigator.onLine){pQ.unshift(id);return}fails++;
+      /* note the attempt so this entry waits its turn instead of blocking the queue */
+      const x=items.get(id);if(x&&wantYear(x))await patchItem(id,{ry:Date.now()}).catch(()=>{});await sleep(1500*fails)}
+    if($("sdlg").open)showPosterStats();lookNote();await sleep(150)}};
   await Promise.all([worker(),worker(),worker()]);
-  pBusy=false;if($("sdlg").open)showPosterStats();setTimeout(maybeReload,0);
+  pBusy=false;if($("sdlg").open)showPosterStats();lookNote();setTimeout(maybeReload,0);
 }
-function queueAllPosters(){queuePosters([...items].filter(([id,x])=>wantInfo(id,x)).sort((a,b)=>b[1].up-a[1].up).map(([id])=>id))}
+function queueAllPosters(){const here=([,x])=>tabOf(x)===tab&&x.type===ftype?0:x.type===ftype?1:2;
+  queuePosters([...items].filter(([id,x])=>wantInfo(id,x)).sort((a,b)=>here(a)-here(b)||b[1].up-a[1].up).map(([id])=>id))}
+/* while sorting by release date, say how many dates in this view are still being looked up */
+function lookNote(){const so=$("so").value;if(!/^rel/.test(so)){$("look").classList.add("hide");return}
+  const n=[...items.values()].filter(x=>tabOf(x)===tab&&x.type===ftype&&wantYear(x)).length;
+  $("look").textContent=n?(pBusy&&navigator.onLine?"Finding release dates… "+n+" left in this list":navigator.onLine?n+" without a release date yet":"Release dates are looked up when you're online"):"";$("look").classList.toggle("hide",!n)}
 function showPosterStats(){
   const all=[...items];const have=all.filter(([id,x])=>posterOf(id,x)).length,none=all.filter(([,x])=>x.pi&&x.pi.none&&!x.pi.off).length,left=all.filter(([id,x])=>wantPoster(id,x)).length;
   $("pstat").textContent=have+" of "+all.length+" entries have a poster"+(none?" · "+none+" not found":"")+(left?" · "+left+" still to look up"+(pBusy?"…":navigator.onLine?"":" when you're online"):"");
   $("pagain").classList.toggle("hide",!none);
+  const nr=all.filter(([,x])=>x.type!=="show"&&OFFER.some(o=>o[0]===x.type)),rdN=nr.filter(([,x])=>x.rd).length,rdLeft=nr.filter(([,x])=>wantYear(x)).length;
+  $("rstat").textContent="Release dates: "+rdN+" of "+nr.length+" movies, books, games and manga"+(rdLeft?" · "+rdLeft+" still to look up":"")+" (TV shows use TVmaze's dates)";
 }
 /* ---- duplicates: same title (ignoring capitals, punctuation, spaces, accents, & vs and) and same type ---- */
 const dupKey=x=>nameKey(x.t).replace(/ /g,"")+"|"+x.type;
