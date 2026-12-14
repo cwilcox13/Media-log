@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="35";
+const VERSION="36";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -124,8 +124,9 @@ function render(){
     ${tv[1]}${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
   for(const im of $("list").querySelectorAll(".tag img")){const o=keep.get(im.getAttribute("src"));if(o&&o!==im){keep.delete(im.getAttribute("src"));im.replaceWith(o)}}
   if(moreObs){moreObs.disconnect();if($("more"))moreObs.observe($("more"))}
-  const all=[...items.values()],rated=all.filter(x=>x.s);
-  $("stats").innerHTML=[[all.length,"Entries"],[rated.length?score(rated.reduce((n,x)=>n+x.s,0)/rated.length):"–","Average rating"],[all.filter(x=>x.st==="want").length,"On the list"]].map(s=>`<div><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
+  /* the numbers describe what's on screen: this tab and category (or search) */
+  const all=a.map(([,x])=>x),rated=all.filter(x=>x.s);
+  $("stats").innerHTML=[[all.length,"Entries"],[rated.length?score(rated.reduce((n,x)=>n+x.s,0)/rated.length):"–","Average rating"],[rated.length,"Rated"]].map(s=>`<div><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
   if(ready){const others=TORDER.filter(t=>t!==tab&&n[t]);
     $("msg").innerHTML=!items.size?"Nothing logged yet. Tap + Add to log your first movie, book or game."
       :others.length?(q?"Nothing matches here. ":emptyTxt()+" ")+others.map(t=>`<button class="lnk" type="button" data-go="${t}">${n[t]} in ${TABN[t]}</button>`).join(" · ")
