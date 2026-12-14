@@ -1,9 +1,10 @@
 "use strict";
 {
-const VERSION="16";
-const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…"],["music","Album","ALB",1]];
+const VERSION="17";
+const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["manga","Manga","MG"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
+const plural=l=>/manga$/i.test(l)?l:l+"s";
 const typeOpts=cur=>TYPES.filter(t=>!t[3]||t[0]===cur).map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("");
 const ST={want:"Want to",doing:"In progress",done:"Finished",drop:"Dropped"};
 const $=s=>document.getElementById(s);
@@ -86,7 +87,9 @@ $("q").oninput=resetRender;$("fs").onchange=resetRender;$("so").onchange=resetRe
 $("types").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;ftype=b.dataset.t;shown=PAGE;for(const c of $("types").children)c.setAttribute("aria-pressed",c===b);render()};
 
 function openForm(id){
-  edit=id;const x=id?items.get(id):clean({type:"other",st:"done",d:today()});
+  edit=id;
+  const last=[...items.values()].filter(v=>OFFER.some(o=>o[0]===v.type)).sort((a,b)=>b.up-a.up)[0];
+  const x=id?items.get(id):clean({type:last?last.type:"film",st:"done",d:today()});
   $("dt").textContent=id?"Edit entry":"Add entry";typeSetByHand=false;
   $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fd").value=x.d;$("fn").value=x.n;rating=x.s;drawRate();
   $("fdel").classList.toggle("hide",!id);$("dlg").showModal();
@@ -126,7 +129,8 @@ $("fdel").onclick=async()=>{
 const KIND={
   film:{k:"film",ok:h=>/\b(film|movie|documentary)$/i.test(h)},
   show:{k:"television series",ok:h=>/\b(sitcom|miniseries|docuseries|soap opera|talk show|game show|reality show|telenovela)$/i.test(h)||(/\b(television|tv|web|streaming|anime|animated|cartoon)\b/i.test(h)&&/\b(series|show|programme|program|serial)$/i.test(h))},
-  book:{k:"novel",ok:h=>/\b(novel|novella|book|memoir|manga|comic|comic book|graphic novel|biography|autobiography|novel series|book series|manga series|(short story|poetry|essay) collection)$/i.test(h)},
+  book:{k:"novel",ok:h=>/\b(novel|novella|book|memoir|comic|comic book|graphic novel|biography|autobiography|novel series|book series|(short story|poetry|essay) collection)$/i.test(h)},
+  manga:{k:"manga",ok:h=>/\b(manga|manhwa|manhua)( series)?$/i.test(h)},
   game:{k:"video game",ok:h=>/\b(game|visual novel)$/i.test(h)},
   pod:{k:"podcast",ok:h=>/\bpodcast( series)?$/i.test(h)},
   music:{k:"album",ok:h=>/\balbum$/i.test(h)}
@@ -141,7 +145,7 @@ const cut=(v,n)=>String(v||"").slice(0,n);
 /* which offered type a Wikipedia description belongs to, or null */
 const classify=d=>{const h=headOf(d);if(!h||NOT.test(h)||/\b(bible|quran|torah|scripture)\b/i.test(d))return null;
   /* games first so "visual novel" is a game, not a book */
-  return ["game","film","show","pod","book"].find(t=>OFFER.some(o=>o[0]===t)&&KIND[t].ok(h))||null};
+  return ["game","film","show","manga","book"].find(t=>OFFER.some(o=>o[0]===t)&&KIND[t].ok(h))||null};
 const label=type=>(TYPES.find(t=>t[0]===type)||["","",""])[1];
 function fromWiki(pages){
   const out=[];
@@ -265,7 +269,7 @@ const pickCol=(head,f,used)=>{
 let imp=null; /* {name, head:[...], rows:[[...]]} */
 /* categories to bring in when the file says each row's type; TV shows start unticked, and the choice is remembered.
    Rows of retired types (podcasts, albums) are always left out. */
-let incl=new Set(["film","book","game","other"]);
+let excl=new Set(["show"]);const incl={has:t=>!excl.has(t)};
 const norm=h=>String(h||"").trim().replace(/([a-z])([A-Z])/g,"$1 $2").toLowerCase().replace(/[_\-.:]+/g," ").replace(/\s+/g," ").trim();
 function toTable(text,name){
   text=String(text||"");if(!text.trim())throw new Error("There's nothing to import.");
@@ -298,7 +302,7 @@ const statusOf=v=>{v=norm(v);if(!v)return null;
   return null};
 const typeOf=v=>{v=norm(v);if(!v)return null;
   if(/podcast/.test(v))return "pod";if(/(tv|show|series|season|episode|anime)/.test(v))return "show";
-  if(/(film|movie|documentary)/.test(v))return "film";if(/(book|novel|comic|manga|audiobook)/.test(v))return "book";
+  if(/(film|movie|documentary)/.test(v))return "film";if(/(manga|manhwa|manhua)/.test(v))return "manga";if(/(book|novel|comic|audiobook)/.test(v))return "book";
   if(/game/.test(v))return "game";return "other"};
 function ratingOf(v,scale){
   v=String(v||"").trim();if(!v)return 0;
@@ -416,7 +420,7 @@ function drawImport(){
   const byCol=$("itype").value==="col";$("iinc").classList.toggle("hide",!byCol);
   if(byCol){
     const ci=colOf("type"),n={};for(const r of imp.rows){const v=ci>=0?String(r[ci]??""):"";if(/\b(episode|season)s?\b/i.test(v))continue;const t=typeOf(v)||"other";n[t]=(n[t]||0)+1}
-    $("iincl").innerHTML=OFFER.filter(t=>n[t[0]]).map(t=>`<label class="chk"><input type="checkbox" data-t="${t[0]}"${incl.has(t[0])?" checked":""}> ${esc(t[1]==="Other"?"Other":t[1]+"s")} (${n[t[0]]})</label>`).join("");
+    $("iincl").innerHTML=OFFER.filter(t=>n[t[0]]).map(t=>`<label class="chk"><input type="checkbox" data-t="${t[0]}"${incl.has(t[0])?" checked":""}> ${esc(plural(t[1]))} (${n[t[0]]})</label>`).join("");
   }
   const leftN=Object.values(left||{}).reduce((a,b)=>a+b,0);
   $("iprev").innerHTML=add.slice(0,5).map(x=>`<div><b>${esc(x.t)}</b><br><small>${esc(label(x.type))} · ${ST[x.st]}${x.s?" · "+score(x.s)+"/10":""}${x.d?" · "+esc(x.d):""}${x.c?" · "+esc(x.c):""}${x.n?" · "+esc(x.n.slice(0,60)):""}</small></div>`).join("")||"<div>Nothing to import with these settings.</div>";
@@ -432,7 +436,7 @@ function showMapping(){
   $("imap").innerHTML=FIELDS.map(([k,lab,re])=>{let sel=pickCol(imp.head,FIELDS.find(f=>f[0]===k),used);if(k==="t"&&sel<0&&(imp.head.length===1||imp.guess))sel=0;if(sel>=0)used.add(sel);return `<label>${lab}<select id="im_${k}">${opts(sel)}</select></label>`}).join("");
   const hasType=colOf("type")>=0,hasSt=colOf("st")>=0,hasRate=colOf("r")>=0||colOf("d")>=0;
   const wl=/watch ?list|wish ?list|to ?watch|to ?read|backlog|want/i.test(imp.name||"");
-  $("itype").innerHTML=(hasType?'<option value="col">From file</option>':"")+OFFER.map(t=>`<option value="${t[0]}"${t[0]==="film"?" selected":""}>All ${esc(t[1].toLowerCase())}s</option>`).join("").replace("All others","All other");
+  $("itype").innerHTML=(hasType?'<option value="col">From file</option>':"")+OFFER.map(t=>`<option value="${t[0]}"${t[0]==="film"?" selected":""}>All ${esc(plural(t[1].toLowerCase().replace("tv ","TV ")))}</option>`).join("").replace("All others","All other");
   if(hasType)$("itype").value="col";
   $("ist").innerHTML=(hasSt?'<option value="col">From file</option>':"")+Object.entries(ST).map(([k,v])=>`<option value="${k}">${v}</option>`).join("");
   $("ist").value=hasSt?"col":wl||!hasRate?"want":"done";
@@ -481,10 +485,10 @@ $("ifile").onchange=async e=>{
   readImport(new TextDecoder().decode(buf),f.name);
 };
 $("inext").onclick=()=>readImport($("ipaste").value,"");
-$("is2").addEventListener("change",e=>{if(e.target.dataset&&e.target.dataset.t){e.target.checked?incl.add(e.target.dataset.t):incl.delete(e.target.dataset.t);metaSet("importInclude",[...incl]).catch(()=>{})}if(e.target.id&&e.target.id.startsWith("im_"))showTypeStatusOptions();drawImport()});
+$("is2").addEventListener("change",e=>{if(e.target.dataset&&e.target.dataset.t){e.target.checked?excl.delete(e.target.dataset.t):excl.add(e.target.dataset.t);metaSet("importExclude",[...excl]).catch(()=>{})}if(e.target.id&&e.target.id.startsWith("im_"))showTypeStatusOptions();drawImport()});
 function showTypeStatusOptions(){
   const t=$("itype").value,s=$("ist").value,hasType=colOf("type")>=0,hasSt=colOf("st")>=0;
-  const tOpts=(hasType?'<option value="col">From file</option>':"")+OFFER.map(x=>`<option value="${x[0]}">All ${esc(x[1].toLowerCase())}s</option>`).join("").replace("All others","All other");
+  const tOpts=(hasType?'<option value="col">From file</option>':"")+OFFER.map(x=>`<option value="${x[0]}">All ${esc(plural(x[1].toLowerCase().replace("tv ","TV ")))}</option>`).join("").replace("All others","All other");
   $("itype").innerHTML=tOpts;$("itype").value=[...$("itype").options].some(o=>o.value===t)?t:(hasType?"col":"film");
   $("ist").innerHTML=(hasSt?'<option value="col">From file</option>':"")+Object.entries(ST).map(([k,v])=>`<option value="${k}">${v}</option>`).join("");
   $("ist").value=[...$("ist").options].some(o=>o.value===s)?s:(hasSt?"col":"done");
@@ -513,7 +517,10 @@ $("igo").onclick=async()=>{
     for(const r of await dbAll()){const{id,...x}=r;const c=clean(x);items.set(id,c);if(!("s" in r)||"r" in r)old.push({id,...c})}
     if(old.length)dbPutMany(old).catch(()=>{}); /* save star ratings converted to 1–10 */
     ready=true;$("add").disabled=false;render();showBackup();
-    metaGet("importInclude").then(v=>{if(Array.isArray(v))incl=new Set(v)}).catch(()=>{});
+    Promise.all([metaGet("importExclude"),metaGet("importInclude")]).then(([ex,inc])=>{
+      if(Array.isArray(ex))excl=new Set(ex);
+      else if(Array.isArray(inc))excl=new Set(["film","show","book","game"].filter(t=>!inc.includes(t))); /* from the older saved choice */
+    }).catch(()=>{});
   }catch(e){$("msg").textContent="This browser won't let the app store data (private browsing mode blocks it). Open it in a normal tab or from the home screen."}
   /* ask the browser not to clear the log when space runs low */
   try{if(navigator.storage&&navigator.storage.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist()}catch(e){}
