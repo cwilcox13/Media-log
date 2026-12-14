@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="32";
+const VERSION="33";
 const TYPES=[["film","Movie","MOV"],["show","TV show","TV"],["book","Book","BK"],["manga","Manga","MG"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -72,9 +72,10 @@ const metaSet=(k,v)=>tx("meta","readwrite",s=>{s.put(v,k)});
 const isApp=matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
 const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
 /* two lists: "Up next" (in progress, want to) and "Finished" (finished, dropped) */
-const TABS={now:["doing","want"],done:["done","drop"]};
-let tab="now",sorts={now:"upd",done:"date"};try{const t=localStorage.getItem("tab");if(TABS[t])tab=t;Object.assign(sorts,JSON.parse(localStorage.getItem("sorts")||"{}"))}catch(e){}
-const tabOf=x=>TABS.done.includes(x.st)?"done":"now";
+/* three lists: Up next (want to), In progress, Finished (finished and dropped) */
+const TABS={now:["want"],doing:["doing"],done:["done","drop"]},TABN={now:"Up next",doing:"In progress",done:"Finished"},TORDER=["now","doing","done"];
+let tab="now",sorts={now:"upd",doing:"upd",done:"date"};try{const t=localStorage.getItem("tab");if(TABS[t])tab=t;Object.assign(sorts,JSON.parse(localStorage.getItem("sorts")||"{}"))}catch(e){}
+const tabOf=x=>TORDER.find(t=>TABS[t].includes(x.st))||"now";
 let items=new Map(),ftype="",edit=null,rating=0,undo=null,ready=false;
 
 $("types").innerHTML=[["","All"]].concat(OFFER).map(t=>`<button class="chip" type="button" data-t="${t[0]}" aria-pressed="${t[0]===""}">${t[1]}</button>`).join("");
@@ -97,12 +98,12 @@ function resetRender(){shown=PAGE;render()}
 function render(){
   const q=$("q").value.trim().toLowerCase(),fs=$("fs").value,so=$("so").value;
   const hits=[...items.entries()].filter(([,x])=>(!ftype||x.type===ftype)&&(!q||(x.t+" "+x.c+" "+x.se+" "+x.n).toLowerCase().includes(q)));
-  const n={now:0,done:0};for(const [,x] of hits)n[tabOf(x)]++;
-  $("cnow").textContent=n.now;$("cdone").textContent=n.done;
+  const n={now:0,doing:0,done:0};for(const [,x] of hits)n[tabOf(x)]++;
+  $("cnow").textContent=n.now;$("cdoing").textContent=n.doing;$("cdone").textContent=n.done;
   const a=hits.filter(([,x])=>tabOf(x)===tab&&(!fs||x.st===fs));
   const cmp={upd:(a,b)=>b[1].up-a[1].up,rate:(a,b)=>b[1].s-a[1].s||b[1].up-a[1].up,date:(a,b)=>(b[1].d||"").localeCompare(a[1].d||""),series:(a,b)=>(!a[1].se)-(!b[1].se)||a[1].se.localeCompare(b[1].se)||(parseFloat(a[1].sn)||0)-(parseFloat(b[1].sn)||0)||a[1].t.localeCompare(b[1].t),az:(a,b)=>a[1].t.localeCompare(b[1].t)}[so];
   /* in Up next, things in progress come before things you want to get to */
-  const grouped=tab==="now"&&!fs;
+  const grouped=false;
   a.sort(grouped?(p,r)=>(p[1].st!=="doing")-(r[1].st!=="doing")||cmp(p,r):cmp);
   let lastSt="";const head=x=>{if(!grouped||x.st===lastSt)return "";lastSt=x.st;const c=a.filter(([,y])=>y.st===x.st).length;return `<h3 class="grp">${ST[x.st]} · ${c}</h3>`};
   const keep=new Map();for(const im of $("list").querySelectorAll(".tag img"))keep.set(im.getAttribute("src"),im);
@@ -114,20 +115,21 @@ function render(){
   if(moreObs){moreObs.disconnect();if($("more"))moreObs.observe($("more"))}
   const all=[...items.values()],rated=all.filter(x=>x.s),yr=String(new Date().getFullYear());
   $("stats").innerHTML=[[all.length,"Entries"],[all.filter(x=>x.st==="done"&&x.d.startsWith(yr)).length,"Finished in "+yr],[rated.length?score(rated.reduce((n,x)=>n+x.s,0)/rated.length):"–","Average rating"],[all.filter(x=>x.st==="want").length,"On the list"]].map(s=>`<div><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
-  if(ready){const other=tab==="now"?"done":"now",on=n[other];
+  if(ready){const others=TORDER.filter(t=>t!==tab&&n[t]);
     $("msg").innerHTML=!items.size?"Nothing logged yet. Tap + Add to log your first movie, book or game."
-      :on&&(q||ftype)?`Nothing matches here. <button class="lnk" type="button" data-go="${other}">${on} in ${other==="done"?"Finished":"Up next"}</button>`
-      :q||ftype||fs?"Nothing matches.":tab==="now"?"Nothing in progress or on your list. Tap + Add to add something you want to get to.":"Nothing finished yet.";
+      :others.length&&(q||ftype)?"Nothing matches here. "+others.map(t=>`<button class="lnk" type="button" data-go="${t}">${n[t]} in ${TABN[t]}</button>`).join(" · ")
+      :q||ftype||fs?"Nothing matches.":{now:"Nothing on your list. Tap + Add to add something you want to get to.",doing:"Nothing in progress. Start something from Up next, or tap + Add.",done:"Nothing finished yet."}[tab];
     $("msg").classList.toggle("hide",!!a.length)}
 }
 $("q").oninput=resetRender;$("fs").onchange=resetRender;
 $("so").onchange=()=>{sorts[tab]=$("so").value;try{localStorage.setItem("sorts",JSON.stringify(sorts))}catch(e){}resetRender()};
 function setTab(t){tab=t;try{localStorage.setItem("tab",t)}catch(e){}
+  $("fs").classList.toggle("hide",TABS[t].length<2);
   for(const b of $("tnow").parentNode.children){const on=b.dataset.tab===t;b.setAttribute("aria-selected",on);b.tabIndex=on?0:-1}
   $("fs").innerHTML='<option value="">'+"Any status"+"</option>"+TABS[t].map(s=>`<option value="${s}">${ST[s]}</option>`).join("");
   $("so").value=sorts[t]||"upd";if(!$("so").value)$("so").value="upd";window.scrollTo({top:0});resetRender()}
 $("tnow").parentNode.onclick=e=>{const b=e.target.closest("[data-tab]");if(b&&b.dataset.tab!==tab)setTab(b.dataset.tab)};
-$("tnow").parentNode.onkeydown=e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();setTab(tab==="now"?"done":"now");$(tab==="now"?"tnow":"tdone").focus()}};
+$("tnow").parentNode.onkeydown=e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();const i=TORDER.indexOf(tab)+(e.key==="ArrowRight"?1:-1);setTab(TORDER[(i+3)%3]);$({now:"tnow",doing:"tdoing",done:"tdone"}[tab]).focus()}};
 $("msg").onclick=e=>{const b=e.target.closest("[data-go]");if(b)setTab(b.dataset.go)};
 setTab(tab);
 $("types").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;ftype=b.dataset.t;shown=PAGE;for(const c of $("types").children)c.setAttribute("aria-pressed",c===b);render()};
@@ -135,7 +137,7 @@ $("types").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;ftype=b.da
 function openForm(id){
   edit=id;
   const last=[...items.values()].filter(v=>OFFER.some(o=>o[0]===v.type)).sort((a,b)=>b.up-a.up)[0];
-  const x=id?items.get(id):clean({type:last?last.type:"film",st:tab==="done"?"done":"want",d:tab==="done"?today():""});
+  const x=id?items.get(id):clean({type:last?last.type:"film",st:TABS[tab][0],d:tab==="done"?today():""});
   $("dt").textContent=id?"Edit entry":"Add entry";typeSetByHand=false;
   $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fsn").value=x.sn;$("fd").value=x.d;$("fn").value=x.n;rating=x.s;drawRate();
   $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();$("dlg").showModal();
@@ -174,7 +176,7 @@ function finishCaughtUp(){const ch=[];for(const [id,x] of items){if(x.type!=="sh
 const watch=(k,d)=>y=>{y.w[k]=d;if(y.st==="want")y.st="doing";autoFinish(y)};
 async function quickMark(id){const x=items.get(id);const p=x&&progress(x);if(!p||!p.next)return;const k=epKey(...p.next);
   const y0=await changeShow(id,watch(k,today()));const y=items.get(id);
-  toast("Watched "+epName(...p.next)+" of “"+x.t.slice(0,30)+"”"+(y.st==="done"&&x.st!=="done"?". That's the last one: marked Finished":""),()=>{items.set(id,x);render();put(id,x)})}
+  toast("Watched "+epName(...p.next)+" of “"+x.t.slice(0,30)+"”"+(y.st==="done"&&x.st!=="done"?". That's the last one: marked Finished":tabOf(y)!==tabOf(x)?". Moved to "+TABN[tabOf(y)]:""),()=>{items.set(id,x);render();put(id,x)})}
 function tvBits(id,x){
   if(x.type!=="show")return ["",""];const p=progress(x);
   const upTxt=p.up?(p.up[2]?epName(p.up[0],p.up[1])+" airs "+nice(p.up[2]):"More episodes announced"):"";
@@ -425,7 +427,7 @@ $("f").onsubmit=async e=>{
   const look=x.type==="show"&&(!old||old.type!=="show"||!x.tv||(old.t!==x.t&&!x.im));
   if(look&&old&&old.t!==x.t&&!x.im)x.tv=null;
   $("dlg").close();items.set(id,x);render();await put(id,x);showBackup();
-  if(tabOf(x)!==tab&&(!old||tabOf(old)!==tabOf(x)))toast("Saved to "+(tabOf(x)==="done"?"Finished":"Up next"));
+  if(tabOf(x)!==tab&&(!old||tabOf(old)!==tabOf(x)))toast("Saved to "+TABN[tabOf(x)]);
   askRating(id,old);
   if(look)queueTv([id],true);
   await applyFormPoster(id,items.get(id),old);

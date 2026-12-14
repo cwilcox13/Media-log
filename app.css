@@ -117,7 +117,7 @@ html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}
 .fp{width:72px;height:104px;object-fit:cover;border-radius:8px;background:var(--line);flex:none}
 .ehead{display:flex;gap:12px;align-items:flex-start}.ehead>div{min-width:0;flex:1}
 
-.tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:16px;padding:4px;border-radius:12px;background:#0003}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:16px;padding:4px;border-radius:12px;background:#0003}
 .tabs button{min-height:40px;border:0;border-radius:9px;background:none;color:#f1c9d3;font-weight:600;cursor:pointer}
 .tabs button b{font-weight:600;opacity:.75;margin-left:4px}
 .tabs button[aria-selected=true]{background:var(--acc);color:#fff}
@@ -126,3 +126,5 @@ html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}
 #rdlg form{padding:20px}
 .rate #qrminus,.rate #qrplus{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:none;font-size:22px;cursor:pointer;color:var(--ink)}
 #rdlg .fp{width:60px;height:88px}
+.tabs button{padding:0 4px;line-height:1.15}
+#fs.hide+#so,.row>#so:only-child{grid-column:1/-1}
