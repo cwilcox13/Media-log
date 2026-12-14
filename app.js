@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="9";
+const VERSION="10";
 const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD"],["other","Other","…"],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -251,7 +251,7 @@ const PUBLIC=/\b(imdb|tmdb|tvdb|trakt|metacritic|metascore|rotten|tomatometer|le
 const FIELDS=[
   ["t","Title",/^(title|name|film|movie|show|book|game|podcast|film title|movie title|show title|book title|game title|original title|series|series title|item|item name)$/,/\b(title|name)$/],
   ["r","Rating",/^(rating|my rating|your rating|user rating|personal rating|score|my score|your score|user score|stars|my stars|rated|rating \(?out of \d+\)?)$/,/\b(rating|score|stars)\b/],
-  ["d","Date finished",/^(date|watched|watched date|date watched|watched on|watched at|date rated|rated on|finished|finished on|finished at|finished date|date finished|completed|date completed|completed on|completed at|completed date|seen|date seen|seen on|last watched|logged|logged date|logged on|read|date read|read on|played|date played|played on|end date|date ended)$/,/\b(watched|finished|completed|seen|logged|ended)\b|^date (read|played)$/],
+  ["d","Date finished",[/^(date completed|completed|completed (on|at|date)|date finished|finished|finished (on|at|date)|end date|date ended)$/,/^(date watched|watched|watched (on|at|date)|last watched|date seen|seen|seen on|date read|read|read on|date played|played|played on|logged|logged (date|on)|date)$/,/^(date rated|rated on|rated at)$/],/\b(completed|finished|watched|seen|logged|ended)\b|^date (read|played)$/],
   ["n","Notes",/^(notes?|review|reviews?|comments?|thoughts|my notes|my review|personal notes|description)$/,/\b(notes?|review|comments?)$/],
   ["c","Creator",/^(director|directors|directed by|author|authors|creator|creators|created by|studio|developer|developers|host|hosts|network|publisher)$/,/\b(director|author|creator|studio|developer)s?$/],
   ["type","Type column",/^(type|media type|media|category|kind|format|item type|content type)$/,/\b(type|category)$/],
@@ -259,7 +259,7 @@ const FIELDS=[
 ];
 const pickCol=(head,f,used)=>{
   const ok=(i,re)=>!used.has(i)&&re.test(norm(head[i]))&&!(f[0]==="r"&&PUBLIC.test(norm(head[i])));
-  for(const re of [f[2],f[3]]){const i=head.findIndex((h,i)=>ok(i,re));if(i>=0)return i}
+  for(const re of [].concat(f[2],f[3])){const i=head.findIndex((h,i)=>ok(i,re));if(i>=0)return i}
   return -1;
 };
 let imp=null; /* {name, head:[...], rows:[[...]]} */
@@ -277,7 +277,7 @@ function toTable(text,name){
   }
   let rows=parseDelimited(text).filter(r=>r.some(c=>String(c).trim()));
   if(!rows.length)throw new Error("There's nothing to import.");
-  const known=rows[0].some(h=>FIELDS.some(f=>f[2].test(norm(h))||f[3].test(norm(h))));
+  const known=rows[0].some(h=>FIELDS.some(f=>[].concat(f[2],f[3]).some(re=>re.test(norm(h)))));
   if(rows[0].length===1&&!known){ /* a plain list of titles */
     return {name,head:["Title"],rows:rows.map(r=>[String(r[0]).replace(/^\s*(?:[-*•·▪◦☐☑✓✔]|\d+[.)])\s+/,"").trim()]).filter(r=>r[0])};
   }
@@ -321,26 +321,34 @@ function buildEntries(){
   let order=$("idmy").value;
   if(order==="auto")order=imp.rows.some(r=>{const m=cell(r,"d").match(/^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/);return m&&+m[1]>12})?"dmy":"mdy";
   const fixedType=$("itype").value,fixedSt=$("ist").value,now=Date.now();
-  return imp.rows.map((r,i)=>{
-    const t=cell(r,"t").trim();if(!t)return null;
-    const rt=ratingOf(cell(r,"r"),+scale),d=dateOf(cell(r,"d"),order);
+  /* extra columns some trackers export (e.g. Sequel): show name, episode, and rated-on as a fallback date */
+  const hx=re=>imp.head.findIndex((h,i)=>re.test(norm(h))&&!Object.values(ci).includes(i));
+  const showCol=hx(/^(show title|show name|series title|series name)$/),epCol=hx(/^(episode|episode number)$/),ratedCol=hx(/^(date rated|rated on|rated at)$/);
+  const raw=(r,c)=>c>=0?String(r[c]??"").trim():"";
+  let skipped=0;
+  const list=imp.rows.map((r,i)=>{
+    /* individual episodes and seasons are not separate entries */
+    if(/\b(episode|season)s?\b/i.test(cell(r,"type"))||(raw(r,epCol)&&raw(r,showCol))){skipped++;return null}
+    const t=cell(r,"t").trim()||raw(r,showCol);if(!t)return null;
+    const rt=ratingOf(cell(r,"r"),+scale),d=dateOf(cell(r,"d"),order)||dateOf(raw(r,ratedCol),order);
     const type=fixedType==="col"?(typeOf(cell(r,"type"))||"other"):fixedType;
     let st=fixedSt==="col"?statusOf(cell(r,"st")):fixedSt;
     if(!st)st=rt||d?"done":"want";
     return clean({t,type,st,r:rt,d:st==="done"?d:"",c:cell(r,"c"),n:cell(r,"n"),at:now-i,up:now-i});
   }).filter(Boolean);
+  return {list,skipped};
 }
 function importPlan(){
-  const all=buildEntries(),have=new Set([...items.values()].map(x=>x.t.toLowerCase()+"|"+x.type)),seen=new Set(),add=[];let dup=0;
+  const {list:all,skipped}=buildEntries(),have=new Set([...items.values()].map(x=>x.t.toLowerCase()+"|"+x.type)),seen=new Set(),add=[];let dup=0;
   for(const x of all){const k=x.t.toLowerCase()+"|"+x.type,k2=k+"|"+x.d;
     if(($("iskip").checked&&have.has(k))||seen.has(k2)){dup++;continue}seen.add(k2);add.push(x)}
-  return {add,dup};
+  return {add,dup,skipped};
 }
 function drawImport(){
-  const {add,dup}=importPlan();
+  const {add,dup,skipped}=importPlan();
   $("iprev").innerHTML=add.slice(0,5).map(x=>`<div><b>${esc(x.t)}</b><br><small>${esc(label(x.type))} · ${ST[x.st]}${x.r?" · "+stars(x.r):""}${x.d?" · "+esc(x.d):""}${x.c?" · "+esc(x.c):""}${x.n?" · "+esc(x.n.slice(0,60)):""}</small></div>`).join("")||"<div>Nothing to import with these settings.</div>";
   $("igo").textContent=add.length?"Import "+add.length+(add.length===1?" entry":" entries"):"Import";$("igo").disabled=!add.length;
-  $("ifound").textContent=imp.rows.length+" rows found"+(imp.name?" in "+imp.name:"")+(dup?" · "+dup+" already in your log or repeated, will be skipped":"")+".";
+  $("ifound").textContent=imp.rows.length+" rows found"+(imp.name?" in "+imp.name:"")+(dup?" · "+dup+" already in your log or repeated, will be skipped":"")+(skipped?" · "+skipped+" episode or season rows left out":"")+".";
 }
 function showMapping(){
   const opts=sel=>'<option value="">Not in file</option>'+imp.head.map((h,i)=>`<option value="${i}"${i===sel?" selected":""}>${esc(h)}</option>`).join("");
