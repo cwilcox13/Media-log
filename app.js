@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="8";
+const VERSION="9";
 const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD"],["other","Other","…"],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -246,17 +246,24 @@ function parseDelimited(text){
   if(f!==""||row.length){row.push(f);rows.push(row)}
   return rows;
 }
+/* [field, label, exact header names, looser fallback]; a public score (IMDb, TMDB, average…) is never taken as your rating */
+const PUBLIC=/\b(imdb|tmdb|tvdb|trakt|metacritic|metascore|rotten|tomatometer|letterboxd|goodreads|average|avg|community|critic|critics|public|global|audience|popularity|votes?)\b/;
 const FIELDS=[
-  ["t","Title",/^(title|name|film|movie|show|book|game|film title|movie title|original title|series|series title)$/],
-  ["r","Rating",/^(rating|my rating|your rating|score|my score|stars|rated|rating \(?out of \d+\)?)$/],
-  ["d","Date finished",/^(date|watched|watched date|date watched|watched on|date rated|finished|finished on|date finished|completed|date completed|completed on|seen|date seen|last watched|logged|logged date|read|date read)$/],
-  ["n","Notes",/^(notes?|review|reviews?|comments?|thoughts|my notes|my review)$/],
-  ["c","Creator",/^(director|directors|directed by|author|authors|creator|creators|studio|developer|host|network|platform)$/],
-  ["type","Type column",/^(type|media type|media|category|kind|format)$/],
-  ["st","Status column",/^(status|state|list|shelf|progress)$/]
+  ["t","Title",/^(title|name|film|movie|show|book|game|podcast|film title|movie title|show title|book title|game title|original title|series|series title|item|item name)$/,/\b(title|name)$/],
+  ["r","Rating",/^(rating|my rating|your rating|user rating|personal rating|score|my score|your score|user score|stars|my stars|rated|rating \(?out of \d+\)?)$/,/\b(rating|score|stars)\b/],
+  ["d","Date finished",/^(date|watched|watched date|date watched|watched on|watched at|date rated|rated on|finished|finished on|finished at|finished date|date finished|completed|date completed|completed on|completed at|completed date|seen|date seen|seen on|last watched|logged|logged date|logged on|read|date read|read on|played|date played|played on|end date|date ended)$/,/\b(watched|finished|completed|seen|logged|ended)\b|^date (read|played)$/],
+  ["n","Notes",/^(notes?|review|reviews?|comments?|thoughts|my notes|my review|personal notes|description)$/,/\b(notes?|review|comments?)$/],
+  ["c","Creator",/^(director|directors|directed by|author|authors|creator|creators|created by|studio|developer|developers|host|hosts|network|publisher)$/,/\b(director|author|creator|studio|developer)s?$/],
+  ["type","Type column",/^(type|media type|media|category|kind|format|item type|content type)$/,/\b(type|category)$/],
+  ["st","Status column",/^(status|state|list|shelf|progress|watch status|read status|play status)$/,/\b(status|state|list|shelf)$/]
 ];
+const pickCol=(head,f,used)=>{
+  const ok=(i,re)=>!used.has(i)&&re.test(norm(head[i]))&&!(f[0]==="r"&&PUBLIC.test(norm(head[i])));
+  for(const re of [f[2],f[3]]){const i=head.findIndex((h,i)=>ok(i,re));if(i>=0)return i}
+  return -1;
+};
 let imp=null; /* {name, head:[...], rows:[[...]]} */
-const norm=h=>String(h||"").trim().toLowerCase().replace(/\s+/g," ");
+const norm=h=>String(h||"").trim().replace(/([a-z])([A-Z])/g,"$1 $2").toLowerCase().replace(/[_\-.:]+/g," ").replace(/\s+/g," ").trim();
 function toTable(text,name){
   text=String(text||"");if(!text.trim())throw new Error("There's nothing to import.");
   const tt=text.trim();
@@ -270,7 +277,7 @@ function toTable(text,name){
   }
   let rows=parseDelimited(text).filter(r=>r.some(c=>String(c).trim()));
   if(!rows.length)throw new Error("There's nothing to import.");
-  const known=rows[0].some(h=>FIELDS.some(f=>f[2].test(norm(h))));
+  const known=rows[0].some(h=>FIELDS.some(f=>f[2].test(norm(h))||f[3].test(norm(h))));
   if(rows[0].length===1&&!known){ /* a plain list of titles */
     return {name,head:["Title"],rows:rows.map(r=>[String(r[0]).replace(/^\s*(?:[-*•·▪◦☐☑✓✔]|\d+[.)])\s+/,"").trim()]).filter(r=>r[0])};
   }
@@ -338,7 +345,7 @@ function drawImport(){
 function showMapping(){
   const opts=sel=>'<option value="">Not in file</option>'+imp.head.map((h,i)=>`<option value="${i}"${i===sel?" selected":""}>${esc(h)}</option>`).join("");
   const used=new Set();
-  $("imap").innerHTML=FIELDS.map(([k,lab,re])=>{let sel=imp.head.findIndex((h,i)=>!used.has(i)&&re.test(norm(h)));if(k==="t"&&sel<0&&(imp.head.length===1||imp.guess))sel=0;if(sel>=0)used.add(sel);return `<label>${lab}<select id="im_${k}">${opts(sel)}</select></label>`}).join("");
+  $("imap").innerHTML=FIELDS.map(([k,lab,re])=>{let sel=pickCol(imp.head,FIELDS.find(f=>f[0]===k),used);if(k==="t"&&sel<0&&(imp.head.length===1||imp.guess))sel=0;if(sel>=0)used.add(sel);return `<label>${lab}<select id="im_${k}">${opts(sel)}</select></label>`}).join("");
   const hasType=colOf("type")>=0,hasSt=colOf("st")>=0,hasRate=colOf("r")>=0||colOf("d")>=0;
   const wl=/watch ?list|wish ?list|to ?watch|to ?read|backlog|want/i.test(imp.name||"");
   $("itype").innerHTML=(hasType?'<option value="col">From the Type column</option>':"")+OFFER.map(t=>`<option value="${t[0]}"${t[0]==="film"?" selected":""}>All ${esc(t[1].toLowerCase())}s</option>`).join("").replace("All others","All other");
