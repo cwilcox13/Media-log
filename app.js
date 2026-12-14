@@ -1,9 +1,11 @@
 "use strict";
 {
-const VERSION="20";
+const VERSION="21";
 const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["manga","Manga","MG"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
+/* types that can belong to a series, with an example for the form */
+const SERIES={book:"The Expanse",game:"The Legend of Zelda"};
 const plural=l=>/manga$/i.test(l)?l:l+"s";
 const typeOpts=cur=>TYPES.filter(t=>!t[3]||t[0]===cur).map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("");
 const ST={want:"Want to",doing:"In progress",done:"Finished",drop:"Dropped"};
@@ -112,7 +114,7 @@ async function put(id,x){try{await dbPut(id,x)}catch(e){toast("Could not save on
 $("f").onsubmit=async e=>{
   e.preventDefault();
   const old=edit?items.get(edit):null;
-  const x=clean({t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,c:$("fc").value,se:$("fy").value==="book"?$("fse").value:"",sn:$("fy").value==="book"?$("fsn").value:"",d:$("fd").value,n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
+  const x=clean({t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,c:$("fc").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
   if(!x.t)return;
   const id=edit||newId();
   $("dlg").close();items.set(id,x);render();await put(id,x);showBackup();
@@ -143,7 +145,7 @@ const NOT=/\b(director|actor|actress|producer|critic|writer|novelist|author|poet
 const headOf=d=>d.replace(/\([^)]*\)/g," ").split(/\b(by|developed|published|directed|created|written|produced|hosted|designed|edited|illustrated|translated|narrated|released|from|based|starring|of|in|on|for|that|which|where|about|with|played|used|featuring|set)\b|[,;:–—]/i)[0].replace(/\s+/g," ").trim();
 const cache=new Map();let typeSetByHand=false;
 $("fy").addEventListener("change",()=>{typeSetByHand=true;syncSeries()});
-function syncSeries(){$("serrow").classList.toggle("hide",$("fy").value!=="book")}
+function syncSeries(){const ex=SERIES[$("fy").value];$("serrow").classList.toggle("hide",!ex);if(ex)$("fse").placeholder="e.g. "+ex}
 let sugCtl=null,sugTimer=0,sugList=[],sugIdx=-1;
 const cut=(v,n)=>String(v||"").slice(0,n);
 /* which offered type a Wikipedia description belongs to, or null */
@@ -397,20 +399,20 @@ function buildEntries(){
   const list=imp.rows.map((r,i)=>{
     /* individual episodes and seasons are not separate entries */
     const rowType=typeOf(cell(r,"type"));
-    const bookish=fixedType==="col"?rowType==="book":fixedType==="book";
-    if(/\b(episode|season)s?\b/i.test(cell(r,"type"))||(!bookish&&raw(r,epCol)&&raw(r,showCol))){skipped++;return null}
-    let t=cell(r,"t").trim()||(bookish?"":raw(r,showCol));if(!t)return null;
+    const inSeries=!!SERIES[fixedType==="col"?rowType:fixedType];
+    if(/\b(episode|season)s?\b/i.test(cell(r,"type"))||(!inSeries&&raw(r,epCol)&&raw(r,showCol))){skipped++;return null}
+    let t=cell(r,"t").trim()||(inSeries?"":raw(r,showCol));if(!t)return null;
     let se=cell(r,"se").trim(),sn=cell(r,"sn").trim();
-    if(bookish&&!se&&raw(r,showCol)&&raw(r,showCol)!==t){se=raw(r,showCol);if(!sn)sn=raw(r,epCol)}
+    if(inSeries&&!se&&raw(r,showCol)&&raw(r,showCol)!==t){se=raw(r,showCol);if(!sn)sn=raw(r,epCol)}
     /* Goodreads-style "Leviathan Wakes (The Expanse, #1)" */
-    const gm=bookish&&t.match(/^(.+?)\s*\(([^()]+?),?\s*#\s*(\d+(?:\.\d+)?)\)\s*$/);
+    const gm=inSeries&&(fixedType==="col"?rowType:fixedType)==="book"&&t.match(/^(.+?)\s*\(([^()]+?),?\s*#\s*(\d+(?:\.\d+)?)\)\s*$/);
     if(gm){t=gm[1];if(!se)se=gm[2].trim();if(!sn)sn=gm[3]}
     const rt=ratingOf(cell(r,"r"),+scale),d=dateOf(cell(r,"d"),order)||dateOf(raw(r,ratedCol),order);
     const type=fixedType==="col"?(typeOf(cell(r,"type"))||"other"):fixedType;
     if(fixedType==="col"&&(!incl.has(type)||!OFFER.some(o=>o[0]===type))){left[type]=(left[type]||0)+1;return null}
     let st=fixedSt==="col"?statusOf(cell(r,"st")):fixedSt;
     if(!st)st=rt||d?"done":"want";
-    return clean({t,type,st,s:rt,d:st==="done"?d:"",c:cell(r,"c"),n:cell(r,"n"),se:type==="book"?se:"",sn:type==="book"?sn.replace(/^#/,""):"",at:now-i,up:now-i});
+    return clean({t,type,st,s:rt,d:st==="done"?d:"",c:cell(r,"c"),n:cell(r,"n"),se:SERIES[type]?se:"",sn:SERIES[type]?sn.replace(/^#/,""):"",at:now-i,up:now-i});
   }).filter(Boolean);
   return {list,skipped,left};
 }
