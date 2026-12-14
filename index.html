@@ -18,7 +18,7 @@
 </head>
 <body>
 <header><div class="wrap">
-  <h1>Media log</h1>
+  <div class="top"><h1>Media log</h1><button class="gear" id="set" type="button" aria-label="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.6 7.6 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.7 1.7 1l.4 2.6c0 .2.3.4.5.4h4c.2 0 .5-.2.5-.4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg><span>Settings</span></button></div>
   <div class="stats" id="stats"></div>
   <div class="tools">
     <input id="q" type="search" placeholder="Search titles and notes" autocomplete="off" aria-label="Search">
@@ -32,11 +32,7 @@
 
 <main class="wrap"><p class="warn hide" id="warn"></p><div id="list"></div><p id="msg">Opening your log…</p></main>
 
-<footer>
-  Your entries stay on this device and are never sent anywhere. The only thing that leaves the phone is what you type in the Title box, sent to Wikipedia to suggest titles. Export a backup now and then: if this app's data is cleared or the phone is lost, the backup is the only copy.
-  <div class="btns"><button class="btn" id="exp" type="button">Export backup</button><button class="btn" id="imp" type="button">Import…</button></div>
-  <p id="bk"></p>
-</footer>
+
 
 <button class="fab" id="add" type="button" disabled>+ Add</button>
 
@@ -54,6 +50,25 @@
   </div>
   <label>Notes<textarea id="fn" rows="3" maxlength="4000"></textarea></label>
   <div class="btns"><button class="btn del" id="fdel" type="button">Delete</button><button class="btn" id="fx" type="button">Cancel</button><button class="btn pri" type="submit">Save</button></div>
+</form></dialog>
+
+<dialog id="sdlg"><form method="dialog" class="grid">
+  <div class="top"><h2>Settings</h2><button class="btn" id="sx" type="button">Done</button></div>
+  <section class="grid">
+    <h3>Backup</h3>
+    <p class="src">Your log lives only on this device. If the app's data is cleared or the phone is lost, a backup file is the only copy, so export one now and then and keep it somewhere safe.</p>
+    <div class="btns"><button class="btn pri" id="exp" type="button">Export backup</button></div>
+    <p id="bk" class="src"></p>
+  </section>
+  <section class="grid">
+    <h3>Import</h3>
+    <p class="src">Bring in entries from an Excel or CSV file (Google Sheets, Sequel and others), a pasted list of titles, or a Media log backup. Files are read on this device.</p>
+    <div class="btns"><button class="btn" id="imp" type="button">Import…</button></div>
+  </section>
+  <section class="grid">
+    <h3>Privacy</h3>
+    <p class="src">Your entries are never sent anywhere. The only thing that leaves the phone is what you type in the Title box, sent to Wikipedia to suggest titles.</p>
+  </section>
 </form></dialog>
 
 <dialog id="idlg"><form id="iform" method="dialog">

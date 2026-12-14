@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="17";
+const VERSION="18";
 const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["manga","Manga","MG"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -219,7 +219,7 @@ $("ft").addEventListener("blur",()=>setTimeout(()=>{if(document.activeElement!==
 $("dlg").addEventListener("close",()=>{clearTimeout(sugTimer);if(sugCtl)sugCtl.abort();hideSug()});
 
 /* ---- backup: a file you keep, made and read entirely on the device ---- */
-async function showBackup(){const t=await metaGet("lastBackup").catch(()=>null);const n=await tx("items","readonly",s=>s.count()).catch(()=>"?");$("bk").textContent=(t?"Last backup: "+new Date(t).toLocaleDateString():"No backup yet.")+" · "+n+" entries saved on this device · "+(isApp?"Home Screen app":"browser")+" · v"+VERSION}
+async function showBackup(){const t=await metaGet("lastBackup").catch(()=>null);const n=await tx("items","readonly",s=>s.count()).catch(()=>"?");$("bk").textContent=(t?"Last backup: "+new Date(t).toLocaleDateString():"No backup yet.")+" · "+n+(n===1?" entry":" entries")+" saved on this device · "+(isApp?"Home Screen app":"browser")+" · v"+VERSION}
 $("exp").onclick=async()=>{
   const data=JSON.stringify({app:"media-log",v:2,exported:new Date().toISOString(),items:[...items.entries()].map(([id,x])=>({id,...x}))},null,1);
   const name="media-log-"+today()+".json";
@@ -467,7 +467,9 @@ async function restoreBackup(arr){
   for(const r of rows){const{id,...x}=r;items.set(id,x)}
   $("idlg").close();render();showBackup();toast("Restored "+rows.length+(rows.length===1?" entry":" entries")+" from backup");
 }
-$("imp").onclick=()=>{imp=null;$("iupd").checked=false;$("ipaste").value="";$("ierr").classList.add("hide");$("is2").classList.add("hide");$("is1").classList.remove("hide");$("idlg").showModal()};
+$("set").onclick=()=>{showBackup();$("sdlg").showModal()};
+$("sx").onclick=()=>$("sdlg").close();
+$("imp").onclick=()=>{$("sdlg").close();imp=null;$("iupd").checked=false;$("ipaste").value="";$("ierr").classList.add("hide");$("is2").classList.add("hide");$("is1").classList.remove("hide");$("idlg").showModal()};
 $("ix").onclick=()=>$("idlg").close();
 $("iback").onclick=()=>{$("is2").classList.add("hide");$("is1").classList.remove("hide")};
 $("ifile").onchange=async e=>{
@@ -528,7 +530,7 @@ $("igo").onclick=async()=>{
 })();
 /* ---- updates: check whenever the app is opened or brought back, reload once a new version is ready ---- */
 let updateReady=false;
-function maybeReload(){if(updateReady&&!writing&&!$("dlg").open&&!$("idlg").open){updateReady=false;location.reload()}}
+function maybeReload(){if(updateReady&&!writing&&!$("dlg").open&&!$("idlg").open&&!$("sdlg").open){updateReady=false;location.reload()}}
 if("serviceWorker" in navigator){
   let hadController=!!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!hadController){hadController=true;return}updateReady=true;maybeReload()});

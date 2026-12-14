@@ -71,3 +71,8 @@ legend{font-size:14px;font-weight:600;padding:0 4px}
 .clr{min-height:44px;border:0;background:none;color:var(--mut);text-decoration:underline;cursor:pointer;font-size:14px}
 .score{display:inline-block;min-width:2.6em;text-align:center;border-radius:99px;background:var(--acc);color:#fff;font-weight:700;font-size:13px;padding:1px 8px}
 .row{align-items:start}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.gear{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:99px;border:1px solid #7a2c48;background:none;color:#fff;cursor:pointer;flex:none}
+#sdlg form{padding:20px}
+#sdlg section{border-top:1px solid var(--line);padding-top:12px;gap:8px}
+#sdlg .src{font-size:14px}
