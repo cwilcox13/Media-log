@@ -1,7 +1,7 @@
 "use strict";
 {
-const VERSION="33";
-const TYPES=[["film","Movie","MOV"],["show","TV show","TV"],["book","Book","BK"],["manga","Manga","MG"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
+const VERSION="34";
+const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
 /* types that can belong to a series, with an example for the form */
@@ -76,9 +76,17 @@ const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform===
 const TABS={now:["want"],doing:["doing"],done:["done","drop"]},TABN={now:"Up next",doing:"In progress",done:"Finished"},TORDER=["now","doing","done"];
 let tab="now",sorts={now:"upd",doing:"upd",done:"date"};try{const t=localStorage.getItem("tab");if(TABS[t])tab=t;Object.assign(sorts,JSON.parse(localStorage.getItem("sorts")||"{}"))}catch(e){}
 const tabOf=x=>TORDER.find(t=>TABS[t].includes(x.st))||"now";
-let items=new Map(),ftype="",edit=null,rating=0,undo=null,ready=false;
+let items=new Map(),ftype="show",edit=null,rating=0,undo=null,ready=false;
 
-$("types").innerHTML=[["","All"]].concat(OFFER).map(t=>`<button class="chip" type="button" data-t="${t[0]}" aria-pressed="${t[0]===""}">${t[1]}</button>`).join("");
+/* one category at a time (remembered); entries of retired types get their own chip only if you have any */
+try{const t=localStorage.getItem("type");if(OFFER.some(o=>o[0]===t)||t==="old")ftype=t}catch(e){}
+const retired=x=>!OFFER.some(o=>o[0]===x.type);
+let chipSig="";
+function drawChips(searching){
+  const old=[...items.values()].filter(retired).length;if(ftype==="old"&&!old)ftype="show";
+  const sig=old+"|"+ftype+"|"+searching;if(sig===chipSig)return;chipSig=sig;
+  $("types").innerHTML=OFFER.map(t=>[t[0],t[1]]).concat(old?[["old","Older types"]]:[]).map(t=>`<button class="chip" type="button" data-t="${t[0]}" aria-pressed="${!searching&&t[0]===ftype}">${esc(t[1])}</button>`).join("");
+}
 $("fy").innerHTML=typeOpts("");
 
 function drawRate(){
@@ -94,10 +102,13 @@ $("rclr").onclick=()=>{rating=0;drawRate()};
 const PAGE=200;let shown=PAGE;
 const moreObs="IntersectionObserver" in window?new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting))showMore()},{rootMargin:"600px"}):null;
 function showMore(){shown+=PAGE;render()}
+const emptyTxt=()=>(ftype==="old"?"No older entries":"No "+plural(label(ftype)).toLowerCase().replace(/^tv/,"TV"))+" "+{now:"on your list.",doing:"in progress.",done:"finished yet."}[tab];
 function resetRender(){shown=PAGE;render()}
 function render(){
   const q=$("q").value.trim().toLowerCase(),fs=$("fs").value,so=$("so").value;
-  const hits=[...items.entries()].filter(([,x])=>(!ftype||x.type===ftype)&&(!q||(x.t+" "+x.c+" "+x.se+" "+x.n).toLowerCase().includes(q)));
+  drawChips(!!q);
+  /* a search looks through every category */
+  const hits=[...items.entries()].filter(([,x])=>(q||(ftype==="old"?retired(x):x.type===ftype))&&(!q||(x.t+" "+x.c+" "+x.se+" "+x.n).toLowerCase().includes(q)));
   const n={now:0,doing:0,done:0};for(const [,x] of hits)n[tabOf(x)]++;
   $("cnow").textContent=n.now;$("cdoing").textContent=n.doing;$("cdone").textContent=n.done;
   const a=hits.filter(([,x])=>tabOf(x)===tab&&(!fs||x.st===fs));
@@ -117,8 +128,8 @@ function render(){
   $("stats").innerHTML=[[all.length,"Entries"],[all.filter(x=>x.st==="done"&&x.d.startsWith(yr)).length,"Finished in "+yr],[rated.length?score(rated.reduce((n,x)=>n+x.s,0)/rated.length):"–","Average rating"],[all.filter(x=>x.st==="want").length,"On the list"]].map(s=>`<div><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
   if(ready){const others=TORDER.filter(t=>t!==tab&&n[t]);
     $("msg").innerHTML=!items.size?"Nothing logged yet. Tap + Add to log your first movie, book or game."
-      :others.length&&(q||ftype)?"Nothing matches here. "+others.map(t=>`<button class="lnk" type="button" data-go="${t}">${n[t]} in ${TABN[t]}</button>`).join(" · ")
-      :q||ftype||fs?"Nothing matches.":{now:"Nothing on your list. Tap + Add to add something you want to get to.",doing:"Nothing in progress. Start something from Up next, or tap + Add.",done:"Nothing finished yet."}[tab];
+      :others.length?(q?"Nothing matches here. ":emptyTxt()+" ")+others.map(t=>`<button class="lnk" type="button" data-go="${t}">${n[t]} in ${TABN[t]}</button>`).join(" · ")
+      :q||fs?"Nothing matches.":emptyTxt();
     $("msg").classList.toggle("hide",!!a.length)}
 }
 $("q").oninput=resetRender;$("fs").onchange=resetRender;
@@ -132,12 +143,12 @@ $("tnow").parentNode.onclick=e=>{const b=e.target.closest("[data-tab]");if(b&&b.
 $("tnow").parentNode.onkeydown=e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();const i=TORDER.indexOf(tab)+(e.key==="ArrowRight"?1:-1);setTab(TORDER[(i+3)%3]);$({now:"tnow",doing:"tdoing",done:"tdone"}[tab]).focus()}};
 $("msg").onclick=e=>{const b=e.target.closest("[data-go]");if(b)setTab(b.dataset.go)};
 setTab(tab);
-$("types").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;ftype=b.dataset.t;shown=PAGE;for(const c of $("types").children)c.setAttribute("aria-pressed",c===b);render()};
+$("types").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;ftype=b.dataset.t;try{localStorage.setItem("type",ftype)}catch(e){}if($("q").value){$("q").value=""}shown=PAGE;render()};
 
 function openForm(id){
   edit=id;
   const last=[...items.values()].filter(v=>OFFER.some(o=>o[0]===v.type)).sort((a,b)=>b.up-a.up)[0];
-  const x=id?items.get(id):clean({type:last?last.type:"film",st:TABS[tab][0],d:tab==="done"?today():""});
+  const x=id?items.get(id):clean({type:OFFER.some(o=>o[0]===ftype)?ftype:last?last.type:"film",st:TABS[tab][0],d:tab==="done"?today():""});
   $("dt").textContent=id?"Edit entry":"Add entry";typeSetByHand=false;
   $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fsn").value=x.sn;$("fd").value=x.d;$("fn").value=x.n;rating=x.s;drawRate();
   $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();$("dlg").showModal();
