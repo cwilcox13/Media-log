@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="12";
+const VERSION="13";
 const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…"],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -268,7 +268,10 @@ function toTable(text,name){
     const head=[...new Set(arr.slice(0,MAXROWS).flatMap(o=>Object.keys(o||{})))].slice(0,40);
     return {name,head,rows:arr.slice(0,MAXROWS).map(o=>head.map(h=>{const v=o&&o[h];return v==null?"":typeof v==="object"?(Array.isArray(v)?v.join(", "):JSON.stringify(v)):String(v)}))};
   }
-  let rows=parseDelimited(text).filter(r=>r.some(c=>String(c).trim()));
+  return tableFromRows(parseDelimited(text),name);
+}
+function tableFromRows(rows,name){
+  rows=rows.map(r=>r.map(c=>c==null?"":String(c))).filter(r=>r.some(c=>c.trim()));
   if(!rows.length)throw new Error("There's nothing to import.");
   const known=rows[0].some(h=>FIELDS.some(f=>[].concat(f[2],f[3]).some(re=>re.test(norm(h)))));
   if(rows[0].length===1&&!known){ /* a plain list of titles */
@@ -298,12 +301,64 @@ const pad=n=>String(n).padStart(2,"0");
 function dateOf(v,order){
   v=String(v||"").trim();if(!v)return "";
   let m=v.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/),y,mo,d;
-  if(m){y=+m[1];mo=+m[2];d=+m[3]}
+  if(/^\d{5}(\.\d+)?$/.test(v)){const t=new Date(Date.UTC(1899,11,30)+Math.floor(+v)*864e5);y=t.getUTCFullYear();mo=t.getUTCMonth()+1;d=t.getUTCDate()} /* spreadsheet date serial */
+  else if(m){y=+m[1];mo=+m[2];d=+m[3]}
   else if(m=v.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/)){y=+m[3];if(y<100)y+=y<70?2000:1900;[mo,d]=order==="dmy"?[+m[2],+m[1]]:[+m[1],+m[2]]}
   else if(/[a-z]{3}/i.test(v)&&!isNaN(Date.parse(v))){const t=new Date(v);y=t.getFullYear();mo=t.getMonth()+1;d=t.getDate()}
   else return "";
   if(mo<1||mo>12||d<1||d>31||y<1900||y>2100)return "";
   return y+"-"+pad(mo)+"-"+pad(d);
+}
+/* ---- .xlsx (Excel, Google Sheets, Numbers): a zip of XML files, read with the browser's own unzip and XML parser ---- */
+async function unzip(buf){
+  const u=new Uint8Array(buf),dv=new DataView(buf),files={};
+  let e=-1;for(let i=u.length-22;i>=Math.max(0,u.length-65557);i--)if(dv.getUint32(i,true)===0x06054b50){e=i;break}
+  if(e<0)throw new Error("That doesn't look like an .xlsx file.");
+  let p=dv.getUint32(e+16,true);const n=dv.getUint16(e+10,true);let total=0;
+  for(let k=0;k<n;k++){
+    if(dv.getUint32(p,true)!==0x02014b50)throw new Error("That .xlsx file is damaged.");
+    const method=dv.getUint16(p+10,true),csize=dv.getUint32(p+20,true),usize=dv.getUint32(p+24,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),off=dv.getUint32(p+42,true);
+    const name=new TextDecoder().decode(u.subarray(p+46,p+46+nl));p+=46+nl+xl+cl;
+    if(!/^(xl\/(workbook\.xml|sharedStrings\.xml|_rels\/workbook\.xml\.rels|worksheets\/[^/]+\.xml))$/.test(name))continue;
+    if((total+=usize)>60e6)throw new Error("That spreadsheet is too large.");
+    const start=off+30+dv.getUint16(off+26,true)+dv.getUint16(off+28,true),data=u.subarray(start,start+csize);
+    if(method===0)files[name]=new TextDecoder().decode(data);
+    else if(method===8){
+      if(typeof DecompressionStream==="undefined")throw new Error("This browser can't open .xlsx files. Update your phone, or use CSV.");
+      const out=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer();
+      if(out.byteLength>usize+1024)throw new Error("That .xlsx file is damaged.");
+      files[name]=new TextDecoder().decode(out);
+    }else throw new Error("That .xlsx file uses an unsupported format.");
+  }
+  return files;
+}
+const xml=t=>{const d=new DOMParser().parseFromString(t||"<x/>","application/xml");if(d.getElementsByTagName("parsererror").length)throw new Error("That .xlsx file is damaged.");return d};
+const kids=(el,tag)=>[...el.getElementsByTagNameNS("*",tag)];
+const colNum=ref=>{let n=0;for(const ch of String(ref).replace(/\d+$/,""))n=n*26+ch.charCodeAt(0)-64;return n-1};
+async function readXlsx(buf){
+  const f=await unzip(buf);
+  if(!f["xl/workbook.xml"])throw new Error("That doesn't look like an .xlsx file.");
+  const strings=kids(xml(f["xl/sharedStrings.xml"]),"si").map(si=>kids(si,"t").filter(t=>!t.parentNode||t.parentNode.localName!=="rPh").map(t=>t.textContent).join(""));
+  const rels={};for(const r of kids(xml(f["xl/_rels/workbook.xml.rels"]),"Relationship"))rels[r.getAttribute("Id")]=r.getAttribute("Target");
+  const sheets=[];
+  for(const sh of kids(xml(f["xl/workbook.xml"]),"sheet")){
+    const rid=sh.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","id")||sh.getAttribute("r:id");
+    let t=String(rels[rid]||"").replace(/^\//,"");if(!t)continue;if(!t.startsWith("xl/"))t="xl/"+t;
+    if(!f[t])continue;
+    const rows=[];
+    for(const row of kids(xml(f[t]),"row")){
+      const out=[];let next=0;
+      for(const c of kids(row,"c")){
+        const i=c.getAttribute("r")?colNum(c.getAttribute("r")):next;next=i+1;if(i>200)continue;
+        const ty=c.getAttribute("t"),v=(kids(c,"v")[0]||{}).textContent||"";
+        out[i]=ty==="s"?(strings[+v]??""):ty==="inlineStr"?kids(c,"t").map(t=>t.textContent).join(""):ty==="b"?(v==="1"?"TRUE":"FALSE"):ty==="e"?"":v;
+      }
+      rows.push(Array.from(out,x=>x??""));if(rows.length>MAXROWS)break;
+    }
+    if(rows.some(r=>r.some(c=>String(c).trim())))sheets.push({name:sh.getAttribute("name")||"Sheet",rows});
+  }
+  if(!sheets.length)throw new Error("That spreadsheet has no data.");
+  return sheets;
 }
 const colOf=k=>{const v=$("im_"+k)&&$("im_"+k).value;return v===""||v==null?-1:+v};
 function buildEntries(){
@@ -348,7 +403,7 @@ function drawImport(){
   const leftN=Object.values(left||{}).reduce((a,b)=>a+b,0);
   $("iprev").innerHTML=add.slice(0,5).map(x=>`<div><b>${esc(x.t)}</b><br><small>${esc(label(x.type))} · ${ST[x.st]}${x.r?" · "+stars(x.r):""}${x.d?" · "+esc(x.d):""}${x.c?" · "+esc(x.c):""}${x.n?" · "+esc(x.n.slice(0,60)):""}</small></div>`).join("")||"<div>Nothing to import with these settings.</div>";
   $("igo").textContent=add.length?"Import "+add.length+(add.length===1?" entry":" entries"):"Import";$("igo").disabled=!add.length;
-  $("ifound").textContent=imp.rows.length+" rows found"+(imp.name?" in "+imp.name:"")+(dup?" · "+dup+" already in your log or repeated, will be skipped":"")+(skipped?" · "+skipped+" episode or season rows left out":"")+(leftN?" · "+leftN+" in unticked or removed categories, left out":"")+".";
+  $("ifound").textContent=imp.rows.length+(imp.rows.length===1?" row":" rows")+" found"+(imp.name?" in "+imp.name:"")+(dup?" · "+dup+" already in your log or repeated, will be skipped":"")+(skipped?" · "+skipped+" episode or season rows left out":"")+(leftN?" · "+leftN+" in unticked or removed categories, left out":"")+".";
 }
 function showMapping(){
   const opts=sel=>'<option value="">Not in file</option>'+imp.head.map((h,i)=>`<option value="${i}"${i===sel?" selected":""}>${esc(h)}</option>`).join("");
@@ -362,7 +417,16 @@ function showMapping(){
   $("ist").value=hasSt?"col":wl||!hasRate?"want":"done";
   $("is1").classList.add("hide");$("is2").classList.remove("hide");drawImport();
 }
+let sheetList=null;
+function useSheets(sheets,name){
+  sheetList=sheets;
+  const pickSheet=i=>{const t=tableFromRows(sheets[i].rows,name+(sheets.length>1?" · "+sheets[i].name:""));if(!t.rows.length)throw new Error("No rows found under the header.");imp=t;showMapping();
+    $("isheetw").classList.toggle("hide",sheets.length<2);$("isheet").innerHTML=sheets.map((s,j)=>`<option value="${j}"${j===i?" selected":""}>${esc(s.name)}</option>`).join("")};
+  pickSheet(0);
+  $("isheet").onchange=()=>{try{pickSheet(+$("isheet").value)}catch(e){toast(e.message)}};
+}
 function readImport(text,name){
+  sheetList=null;$("isheetw").classList.add("hide");
   $("ierr").classList.add("hide");
   try{
     const t=toTable(text,name);
@@ -383,8 +447,17 @@ $("ix").onclick=()=>$("idlg").close();
 $("iback").onclick=()=>{$("is2").classList.add("hide");$("is1").classList.remove("hide")};
 $("ifile").onchange=async e=>{
   const f=e.target.files[0];e.target.value="";if(!f)return;
-  if(f.size>5e6){$("ierr").textContent="That file is over 5 MB.";$("ierr").classList.remove("hide");return}
-  readImport(await f.text(),f.name);
+  if(f.size>10e6){$("ierr").textContent="That file is over 10 MB.";$("ierr").classList.remove("hide");return}
+  const buf=await f.arrayBuffer(),head=new Uint8Array(buf.slice(0,8));
+  if(head[0]===0x50&&head[1]===0x4b){ /* zip: .xlsx */
+    $("ierr").classList.add("hide");
+    try{const sheets=await readXlsx(buf);useSheets(sheets,f.name)}
+    catch(err){$("ierr").textContent=err.message||"Couldn't read that spreadsheet.";$("ierr").classList.remove("hide")}
+    return;
+  }
+  if(head[0]===0xd0&&head[1]===0xcf){$("ierr").textContent="That's an old-style .xls file. Save it as .xlsx or CSV and try again.";$("ierr").classList.remove("hide");return}
+  if(/\.(numbers|ods)$/i.test(f.name)){$("ierr").textContent="Export it as .xlsx or CSV first.";$("ierr").classList.remove("hide");return}
+  readImport(new TextDecoder().decode(buf),f.name);
 };
 $("inext").onclick=()=>readImport($("ipaste").value,"");
 $("is2").addEventListener("change",e=>{if(e.target.dataset&&e.target.dataset.t){e.target.checked?incl.add(e.target.dataset.t):incl.delete(e.target.dataset.t);metaSet("importInclude",[...incl]).catch(()=>{})}if(e.target.id&&e.target.id.startsWith("im_"))showTypeStatusOptions();drawImport()});
