@@ -63,3 +63,6 @@ h3{margin:4px 0 0;font-size:16px}
 #iprev{font-size:14px;border:1px solid var(--line);border-radius:10px}
 #iprev div{padding:8px 12px;border-top:1px solid var(--line);overflow-wrap:anywhere}#iprev div:first-child{border-top:0}
 #iprev small{color:var(--mut)}
+fieldset{border:1px solid var(--line);border-radius:10px;padding:6px 12px 8px;margin:0}
+legend{font-size:14px;font-weight:600;padding:0 4px}
+.incl{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:0 12px}

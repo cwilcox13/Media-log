@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="10";
+const VERSION="11";
 const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD"],["other","Other","…"],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -263,6 +263,8 @@ const pickCol=(head,f,used)=>{
   return -1;
 };
 let imp=null; /* {name, head:[...], rows:[[...]]} */
+/* categories to bring in when the file says each row's type; TV shows and podcasts start unticked, and the choice is remembered */
+let incl=new Set(["film","book","game","other"]);
 const norm=h=>String(h||"").trim().replace(/([a-z])([A-Z])/g,"$1 $2").toLowerCase().replace(/[_\-.:]+/g," ").replace(/\s+/g," ").trim();
 function toTable(text,name){
   text=String(text||"");if(!text.trim())throw new Error("There's nothing to import.");
@@ -325,30 +327,37 @@ function buildEntries(){
   const hx=re=>imp.head.findIndex((h,i)=>re.test(norm(h))&&!Object.values(ci).includes(i));
   const showCol=hx(/^(show title|show name|series title|series name)$/),epCol=hx(/^(episode|episode number)$/),ratedCol=hx(/^(date rated|rated on|rated at)$/);
   const raw=(r,c)=>c>=0?String(r[c]??"").trim():"";
-  let skipped=0;
+  let skipped=0;const left={};
   const list=imp.rows.map((r,i)=>{
     /* individual episodes and seasons are not separate entries */
     if(/\b(episode|season)s?\b/i.test(cell(r,"type"))||(raw(r,epCol)&&raw(r,showCol))){skipped++;return null}
     const t=cell(r,"t").trim()||raw(r,showCol);if(!t)return null;
     const rt=ratingOf(cell(r,"r"),+scale),d=dateOf(cell(r,"d"),order)||dateOf(raw(r,ratedCol),order);
     const type=fixedType==="col"?(typeOf(cell(r,"type"))||"other"):fixedType;
+    if(fixedType==="col"&&!incl.has(type)){left[type]=(left[type]||0)+1;return null}
     let st=fixedSt==="col"?statusOf(cell(r,"st")):fixedSt;
     if(!st)st=rt||d?"done":"want";
     return clean({t,type,st,r:rt,d:st==="done"?d:"",c:cell(r,"c"),n:cell(r,"n"),at:now-i,up:now-i});
   }).filter(Boolean);
-  return {list,skipped};
+  return {list,skipped,left};
 }
 function importPlan(){
-  const {list:all,skipped}=buildEntries(),have=new Set([...items.values()].map(x=>x.t.toLowerCase()+"|"+x.type)),seen=new Set(),add=[];let dup=0;
+  const {list:all,skipped,left}=buildEntries(),have=new Set([...items.values()].map(x=>x.t.toLowerCase()+"|"+x.type)),seen=new Set(),add=[];let dup=0;
   for(const x of all){const k=x.t.toLowerCase()+"|"+x.type,k2=k+"|"+x.d;
     if(($("iskip").checked&&have.has(k))||seen.has(k2)){dup++;continue}seen.add(k2);add.push(x)}
-  return {add,dup,skipped};
+  return {add,dup,skipped,left};
 }
 function drawImport(){
-  const {add,dup,skipped}=importPlan();
+  const {add,dup,skipped,left}=importPlan();
+  const byCol=$("itype").value==="col";$("iinc").classList.toggle("hide",!byCol);
+  if(byCol){
+    const ci=colOf("type"),n={};for(const r of imp.rows){const v=ci>=0?String(r[ci]??""):"";if(/\b(episode|season)s?\b/i.test(v))continue;const t=typeOf(v)||"other";n[t]=(n[t]||0)+1}
+    $("iincl").innerHTML=OFFER.filter(t=>n[t[0]]).map(t=>`<label class="chk"><input type="checkbox" data-t="${t[0]}"${incl.has(t[0])?" checked":""}> ${esc(t[1]==="Other"?"Other":t[1]+"s")} (${n[t[0]]})</label>`).join("");
+  }
+  const leftN=Object.values(left||{}).reduce((a,b)=>a+b,0);
   $("iprev").innerHTML=add.slice(0,5).map(x=>`<div><b>${esc(x.t)}</b><br><small>${esc(label(x.type))} · ${ST[x.st]}${x.r?" · "+stars(x.r):""}${x.d?" · "+esc(x.d):""}${x.c?" · "+esc(x.c):""}${x.n?" · "+esc(x.n.slice(0,60)):""}</small></div>`).join("")||"<div>Nothing to import with these settings.</div>";
   $("igo").textContent=add.length?"Import "+add.length+(add.length===1?" entry":" entries"):"Import";$("igo").disabled=!add.length;
-  $("ifound").textContent=imp.rows.length+" rows found"+(imp.name?" in "+imp.name:"")+(dup?" · "+dup+" already in your log or repeated, will be skipped":"")+(skipped?" · "+skipped+" episode or season rows left out":"")+".";
+  $("ifound").textContent=imp.rows.length+" rows found"+(imp.name?" in "+imp.name:"")+(dup?" · "+dup+" already in your log or repeated, will be skipped":"")+(skipped?" · "+skipped+" episode or season rows left out":"")+(leftN?" · "+leftN+" unticked below, left out":"")+".";
 }
 function showMapping(){
   const opts=sel=>'<option value="">Not in file</option>'+imp.head.map((h,i)=>`<option value="${i}"${i===sel?" selected":""}>${esc(h)}</option>`).join("");
@@ -356,9 +365,9 @@ function showMapping(){
   $("imap").innerHTML=FIELDS.map(([k,lab,re])=>{let sel=pickCol(imp.head,FIELDS.find(f=>f[0]===k),used);if(k==="t"&&sel<0&&(imp.head.length===1||imp.guess))sel=0;if(sel>=0)used.add(sel);return `<label>${lab}<select id="im_${k}">${opts(sel)}</select></label>`}).join("");
   const hasType=colOf("type")>=0,hasSt=colOf("st")>=0,hasRate=colOf("r")>=0||colOf("d")>=0;
   const wl=/watch ?list|wish ?list|to ?watch|to ?read|backlog|want/i.test(imp.name||"");
-  $("itype").innerHTML=(hasType?'<option value="col">From the Type column</option>':"")+OFFER.map(t=>`<option value="${t[0]}"${t[0]==="film"?" selected":""}>All ${esc(t[1].toLowerCase())}s</option>`).join("").replace("All others","All other");
+  $("itype").innerHTML=(hasType?'<option value="col">From file</option>':"")+OFFER.map(t=>`<option value="${t[0]}"${t[0]==="film"?" selected":""}>All ${esc(t[1].toLowerCase())}s</option>`).join("").replace("All others","All other");
   if(hasType)$("itype").value="col";
-  $("ist").innerHTML=(hasSt?'<option value="col">From the Status column</option>':"")+Object.entries(ST).map(([k,v])=>`<option value="${k}">${v}</option>`).join("");
+  $("ist").innerHTML=(hasSt?'<option value="col">From file</option>':"")+Object.entries(ST).map(([k,v])=>`<option value="${k}">${v}</option>`).join("");
   $("ist").value=hasSt?"col":wl||!hasRate?"want":"done";
   $("is1").classList.add("hide");$("is2").classList.remove("hide");drawImport();
 }
@@ -387,12 +396,12 @@ $("ifile").onchange=async e=>{
   readImport(await f.text(),f.name);
 };
 $("inext").onclick=()=>readImport($("ipaste").value,"");
-$("is2").addEventListener("change",e=>{if(e.target.id&&e.target.id.startsWith("im_"))showTypeStatusOptions();drawImport()});
+$("is2").addEventListener("change",e=>{if(e.target.dataset&&e.target.dataset.t){e.target.checked?incl.add(e.target.dataset.t):incl.delete(e.target.dataset.t);metaSet("importInclude",[...incl]).catch(()=>{})}if(e.target.id&&e.target.id.startsWith("im_"))showTypeStatusOptions();drawImport()});
 function showTypeStatusOptions(){
   const t=$("itype").value,s=$("ist").value,hasType=colOf("type")>=0,hasSt=colOf("st")>=0;
-  const tOpts=(hasType?'<option value="col">From the Type column</option>':"")+OFFER.map(x=>`<option value="${x[0]}">All ${esc(x[1].toLowerCase())}s</option>`).join("").replace("All others","All other");
+  const tOpts=(hasType?'<option value="col">From file</option>':"")+OFFER.map(x=>`<option value="${x[0]}">All ${esc(x[1].toLowerCase())}s</option>`).join("").replace("All others","All other");
   $("itype").innerHTML=tOpts;$("itype").value=[...$("itype").options].some(o=>o.value===t)?t:(hasType?"col":"film");
-  $("ist").innerHTML=(hasSt?'<option value="col">From the Status column</option>':"")+Object.entries(ST).map(([k,v])=>`<option value="${k}">${v}</option>`).join("");
+  $("ist").innerHTML=(hasSt?'<option value="col">From file</option>':"")+Object.entries(ST).map(([k,v])=>`<option value="${k}">${v}</option>`).join("");
   $("ist").value=[...$("ist").options].some(o=>o.value===s)?s:(hasSt?"col":"done");
 }
 $("igo").onclick=async()=>{
@@ -414,6 +423,7 @@ $("igo").onclick=async()=>{
     idb=await openDb();
     for(const r of await dbAll()){const{id,...x}=r;items.set(id,clean(x))}
     ready=true;$("add").disabled=false;render();showBackup();
+    metaGet("importInclude").then(v=>{if(Array.isArray(v))incl=new Set(v)}).catch(()=>{});
   }catch(e){$("msg").textContent="This browser won't let the app store data (private browsing mode blocks it). Open it in a normal tab or from the home screen."}
   /* ask the browser not to clear the log when space runs low */
   try{if(navigator.storage&&navigator.storage.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist()}catch(e){}
