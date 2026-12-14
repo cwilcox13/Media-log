@@ -1,7 +1,7 @@
 "use strict";
 {
-const VERSION="11";
-const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD"],["other","Other","…"],["music","Album","ALB",1]];
+const VERSION="12";
+const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…"],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
 const typeOpts=cur=>TYPES.filter(t=>!t[3]||t[0]===cur).map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("");
@@ -110,7 +110,7 @@ $("fdel").onclick=async()=>{
 
 /* ---- title suggestions ----
    Only the text typed in the Title box is sent, to Wikipedia (films, TV, books, games)
-   or Apple's podcast directory. Saved entries never leave the device. */
+   only. Saved entries never leave the device. */
 /* A description qualifies only when its main noun is the media type: "2018 video game developed by…"
    passes; "Playthrough of a video game…" (speedrunning) or "Video game genre" do not. */
 const KIND={
@@ -150,22 +150,12 @@ async function wiki(q,signal){
   if(res.length<4)res=res.concat(fromWiki(await get("generator=search&gsrlimit=30&gsrsearch="+encodeURIComponent(q))));
   return res;
 }
-async function podcasts(q,signal){
-  const r=await fetch("https://itunes.apple.com/search?media=podcast&entity=podcast&limit=10&term="+encodeURIComponent(q),{signal,credentials:"omit",referrerPolicy:"no-referrer"});
-  if(!r.ok)throw new Error("lookup failed");const j=await r.json();const ql=q.toLowerCase();
-  return (j.results||[]).filter(x=>String(x.collectionName||"").toLowerCase().includes(ql)).slice(0,3)
-    .map(x=>({t:cut(x.collectionName,200),c:cut(x.artistName,120),type:"pod",m:["Podcast",x.artistName,x.primaryGenreName].filter(Boolean).map(v=>cut(v,80)).join(" · ")}));
-}
 /* search every category at once; titles starting with what you typed come first */
 async function search(q,signal){
-  const [w,p]=await Promise.allSettled([wiki(q,signal),podcasts(q,signal)]);
-  if(w.status==="rejected"&&p.status==="rejected")throw w.reason;
-  const ql=q.toLowerCase(),src=[];
-  const wl=w.status==="fulfilled"?w.value.slice(0,7):[];if(wl.length)src.push("Wikipedia");
-  const pl=p.status==="fulfilled"?p.value:[];if(pl.length)src.push("Apple Podcasts");
-  const all=wl.concat(pl).map((x,i)=>({x,i,s:x.t.toLowerCase().startsWith(ql)?0:1}));
+  const ql=q.toLowerCase();
+  const all=(await wiki(q,signal)).slice(0,7).map((x,i)=>({x,i,s:x.t.toLowerCase().startsWith(ql)?0:1}));
   all.sort((a,b)=>a.s-b.s||a.i-b.i);
-  return {src:src.join(" and "),list:all.map(a=>a.x)};
+  return {src:"Wikipedia",list:all.map(a=>a.x)};
 }
 function hideSug(){$("sug").classList.add("hide");$("sugsrc").classList.add("hide");$("ft").setAttribute("aria-expanded","false");sugList=[];sugIdx=-1}
 function drawSug(online,src){
@@ -263,7 +253,8 @@ const pickCol=(head,f,used)=>{
   return -1;
 };
 let imp=null; /* {name, head:[...], rows:[[...]]} */
-/* categories to bring in when the file says each row's type; TV shows and podcasts start unticked, and the choice is remembered */
+/* categories to bring in when the file says each row's type; TV shows start unticked, and the choice is remembered.
+   Rows of retired types (podcasts, albums) are always left out. */
 let incl=new Set(["film","book","game","other"]);
 const norm=h=>String(h||"").trim().replace(/([a-z])([A-Z])/g,"$1 $2").toLowerCase().replace(/[_\-.:]+/g," ").replace(/\s+/g," ").trim();
 function toTable(text,name){
@@ -334,7 +325,7 @@ function buildEntries(){
     const t=cell(r,"t").trim()||raw(r,showCol);if(!t)return null;
     const rt=ratingOf(cell(r,"r"),+scale),d=dateOf(cell(r,"d"),order)||dateOf(raw(r,ratedCol),order);
     const type=fixedType==="col"?(typeOf(cell(r,"type"))||"other"):fixedType;
-    if(fixedType==="col"&&!incl.has(type)){left[type]=(left[type]||0)+1;return null}
+    if(fixedType==="col"&&(!incl.has(type)||!OFFER.some(o=>o[0]===type))){left[type]=(left[type]||0)+1;return null}
     let st=fixedSt==="col"?statusOf(cell(r,"st")):fixedSt;
     if(!st)st=rt||d?"done":"want";
     return clean({t,type,st,r:rt,d:st==="done"?d:"",c:cell(r,"c"),n:cell(r,"n"),at:now-i,up:now-i});
@@ -357,7 +348,7 @@ function drawImport(){
   const leftN=Object.values(left||{}).reduce((a,b)=>a+b,0);
   $("iprev").innerHTML=add.slice(0,5).map(x=>`<div><b>${esc(x.t)}</b><br><small>${esc(label(x.type))} · ${ST[x.st]}${x.r?" · "+stars(x.r):""}${x.d?" · "+esc(x.d):""}${x.c?" · "+esc(x.c):""}${x.n?" · "+esc(x.n.slice(0,60)):""}</small></div>`).join("")||"<div>Nothing to import with these settings.</div>";
   $("igo").textContent=add.length?"Import "+add.length+(add.length===1?" entry":" entries"):"Import";$("igo").disabled=!add.length;
-  $("ifound").textContent=imp.rows.length+" rows found"+(imp.name?" in "+imp.name:"")+(dup?" · "+dup+" already in your log or repeated, will be skipped":"")+(skipped?" · "+skipped+" episode or season rows left out":"")+(leftN?" · "+leftN+" unticked below, left out":"")+".";
+  $("ifound").textContent=imp.rows.length+" rows found"+(imp.name?" in "+imp.name:"")+(dup?" · "+dup+" already in your log or repeated, will be skipped":"")+(skipped?" · "+skipped+" episode or season rows left out":"")+(leftN?" · "+leftN+" in unticked or removed categories, left out":"")+".";
 }
 function showMapping(){
   const opts=sel=>'<option value="">Not in file</option>'+imp.head.map((h,i)=>`<option value="${i}"${i===sel?" selected":""}>${esc(h)}</option>`).join("");
