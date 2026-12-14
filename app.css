@@ -30,10 +30,6 @@ dialog{border:0;border-radius:18px;padding:0;width:min(560px,100% - 24px);backgr
 dialog::backdrop{background:#0009}
 form{display:grid;gap:12px;padding:20px}
 label{display:grid;gap:4px;font-size:14px;font-weight:600}
-.rate{display:flex;gap:2px;align-items:center}
-.rate button{width:44px;height:44px;border:0;background:none;font-size:30px;line-height:1;color:var(--line);cursor:pointer;padding:0}
-.rate button.on{color:var(--star)}.rate button.half{background:linear-gradient(90deg,var(--star) 50%,var(--line) 50%);-webkit-background-clip:text;background-clip:text;color:transparent}
-.rate output{margin-left:8px;color:var(--mut);font-size:14px}
 .btns{display:flex;gap:8px;flex-wrap:wrap}
 .btn{min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:none;cursor:pointer}
 .pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
@@ -67,3 +63,11 @@ fieldset{border:1px solid var(--line);border-radius:10px;padding:6px 12px 8px;ma
 legend{font-size:14px;font-weight:600;padding:0 4px}
 .incl{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:0 12px}
 .more{width:100%;margin:14px 0}
+.rate{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.rate input[type=range]{flex:1 1 140px;min-height:44px;padding:0;border:0;background:none;accent-color:var(--acc)}
+.rate input.unset{opacity:.35}
+.rate #rminus,.rate #rplus{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:none;font-size:22px;cursor:pointer}
+.rate output{min-width:5.2em;font:800 18px ui-rounded,system-ui,sans-serif}
+.clr{min-height:44px;border:0;background:none;color:var(--mut);text-decoration:underline;cursor:pointer;font-size:14px}
+.score{display:inline-block;min-width:2.6em;text-align:center;border-radius:99px;background:var(--acc);color:#fff;font-weight:700;font-size:13px;padding:1px 8px}
+.row{align-items:start}
