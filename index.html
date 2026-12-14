@@ -20,11 +20,12 @@
 <header><div class="wrap">
   <div class="top"><h1>Media log</h1><button class="gear" id="set" type="button" aria-label="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.6 7.6 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.7 1.7 1l.4 2.6c0 .2.3.4.5.4h4c.2 0 .5-.2.5-.4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg><span>Settings</span></button></div>
   <div class="stats" id="stats"></div>
+  <div class="tabs" role="tablist" aria-label="Lists"><button type="button" role="tab" id="tnow" data-tab="now" aria-controls="list">Up next <b id="cnow"></b></button><button type="button" role="tab" id="tdone" data-tab="done" aria-controls="list">Finished <b id="cdone"></b></button></div>
   <div class="tools">
     <input id="q" type="search" placeholder="Search titles and notes" autocomplete="off" aria-label="Search">
     <div class="chips" id="types" role="group" aria-label="Filter by type"></div>
     <div class="row">
-      <select id="fs" aria-label="Status"><option value="">Any status</option><option value="want">Want to</option><option value="doing">In progress</option><option value="done">Finished</option><option value="drop">Dropped</option></select>
+      <select id="fs" aria-label="Status"></select>
       <select id="so" aria-label="Sort"><option value="upd">Recently updated</option><option value="rate">Highest rated</option><option value="date">Finished date</option><option value="az">Title A–Z</option><option value="series">Series order</option></select>
     </div>
   </div>

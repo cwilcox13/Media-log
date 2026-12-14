@@ -116,3 +116,10 @@ html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}
 .prow{display:flex;gap:12px;align-items:center}
 .fp{width:72px;height:104px;object-fit:cover;border-radius:8px;background:var(--line);flex:none}
 .ehead{display:flex;gap:12px;align-items:flex-start}.ehead>div{min-width:0;flex:1}
+
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:16px;padding:4px;border-radius:12px;background:#0003}
+.tabs button{min-height:40px;border:0;border-radius:9px;background:none;color:#f1c9d3;font-weight:600;cursor:pointer}
+.tabs button b{font-weight:600;opacity:.75;margin-left:4px}
+.tabs button[aria-selected=true]{background:var(--acc);color:#fff}
+.grp{margin:18px 0 0;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+.tabs button{-webkit-tap-highlight-color:transparent}
