@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="26";
+const VERSION="27";
 const TYPES=[["film","Movie","MOV"],["show","TV show","TV"],["book","Book","BK"],["manga","Manga","MG"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -257,6 +257,8 @@ $("eseas").addEventListener("change",e=>{const t=e.target,d=t.dataset;
 $("eadds").onclick=()=>{const x=items.get(eid);if(!x)return;const a=seasonsOf(x).filter(z=>z[0]>0).reduce((m,z)=>Math.max(m,z[0]),0)+1;openS.add(a);
   changeShow(eid,y=>{y.sl[a]=0}).then(()=>{const i=$("eseas").querySelector(`[data-sl="${a}"]`);if(i){i.focus();i.select()}})};
 $("ex").onclick=()=>$("edlg").close();
+/* tapping outside Settings or Episodes closes them (not the entry form, so nothing typed is lost) */
+for(const d of ["sdlg","edlg"])$(d).addEventListener("click",e=>{if(e.target===$(d)){const r=$(d).getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right)$(d).close()}});
 $("eedit").onclick=()=>openForm(eid);
 $("dlg").addEventListener("close",()=>{if($("edlg").open)drawEps()});
 $("edlg").addEventListener("close",()=>{eid=null;eSearch=null;setTimeout(maybeReload,0)});
