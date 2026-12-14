@@ -135,3 +135,12 @@ html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}
 .drow{display:flex;gap:10px;align-items:center;padding:8px 0}
 .drow>div{flex:1;min-width:0;display:flex;flex-direction:column}.drow small{color:var(--mut);font-size:13px}
 .drow .fp{width:40px;height:58px}.drow .btn{flex:none;padding:0 12px}
+
+/* rows slide left to show Delete */
+.item{display:block;position:relative;overflow:hidden;padding:0}
+.item .sw{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;padding:14px 0;background:var(--bg);position:relative;z-index:1;transition:transform .2s ease;}
+.item.dragging .sw{transition:none}
+.sdel{position:absolute;top:0;right:0;bottom:0;width:96px;border:0;background:#d92d4a;color:#fff;font-weight:700;font-size:16px;cursor:pointer}
+.item.gone{opacity:0;transition:opacity .18s}
+body.sw-open .fab{opacity:0;pointer-events:none;transition:opacity .15s}
+.fab{z-index:5}

@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="40";
+const VERSION="41";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -124,10 +124,10 @@ function render(){
   a.sort(grouped?(p,r)=>(p[1].st!=="doing")-(r[1].st!=="doing")||cmp(p,r):cmp);
   let lastSt="";const head=x=>{if(!grouped||x.st===lastSt)return "";lastSt=x.st;const c=a.filter(([,y])=>y.st===x.st).length;return `<h3 class="grp">${ST[x.st]} · ${c}</h3>`};
   const keep=new Map();for(const im of $("list").querySelectorAll(".tag img"))keep.set(im.getAttribute("src"),im);
-  $("list").innerHTML=a.slice(0,shown).map(([id,x])=>{const T=TYPES.find(t=>t[0]===x.type),tv=tvBits(id,x);return `${head(x)}<div class="item" data-id="${esc(id)}" tabindex="0" role="button">
+  $("list").innerHTML=a.slice(0,shown).map(([id,x])=>{const T=TYPES.find(t=>t[0]===x.type),tv=tvBits(id,x);return `${head(x)}<div class="item" data-id="${esc(id)}" tabindex="0" role="button"><div class="sw">
     ${posterOf(id,x)?`<div class="tag poster" aria-hidden="true"><img src="${esc(posterOf(id,x))}" alt=""></div>`:`<div class="tag" aria-hidden="true">${T[2]}</div>`}<h2>${esc(x.t)}</h2>
     <div class="meta">${esc(T[1])}${rel(x)?" · "+esc(rel(x).slice(0,4)):""}${x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):""} · ${ST[x.st]}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""}${tv[0]}${x.st==="done"&&!x.s?`<button class="nx" type="button" data-rate="${esc(id)}">Rate</button>`:""} ${x.s?`<span class="score" aria-label="Rated ${score(x.s)} out of 10">${score(x.s)}</span>`:""}</div>
-    ${tv[1]}${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
+    ${tv[1]}${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div><button class="sdel" type="button" data-del="${esc(id)}" tabindex="-1">Delete</button></div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
   for(const im of $("list").querySelectorAll(".tag img")){const o=keep.get(im.getAttribute("src"));if(o&&o!==im){keep.delete(im.getAttribute("src"));im.replaceWith(o)}}
   if(moreObs){moreObs.disconnect();if($("more"))moreObs.observe($("more"))}
   /* the numbers describe what's on screen: this tab and category (or search) */
@@ -541,12 +541,41 @@ $("f").onsubmit=async e=>{
   if(look)queueTv([id],true);
   await applyFormPoster(id,items.get(id),old);
 };
-$("fdel").onclick=async()=>{
-  const id=edit,x=items.get(id);$("dlg").close();items.delete(id);render();
-  try{await dbDel(id)}catch(e){toast("Could not delete");return}
+async function deleteEntry(id){
+  const x=items.get(id);if(!x)return;items.delete(id);render();
+  try{await dbDel(id)}catch(e){items.set(id,x);render();toast("Could not delete");return}
   showBackup();
-  toast("Deleted “"+x.t.slice(0,30)+"”",()=>{items.set(id,x);render();put(id,x)});
-};
+  toast("Deleted “"+x.t.slice(0,30)+"”",()=>{items.set(id,x);render();put(id,x)},8000);
+}
+$("fdel").onclick=()=>{const id=edit;$("dlg").close();deleteEntry(id)};
+
+/* ---- swipe a row left to show Delete ---- */
+const SW=96;let swOpen=null,swGesture=null,swJustMoved=false;
+const swRow=el=>el&&el.closest&&el.closest(".item");
+function swSet(row,x,anim){const c=row.querySelector(".sw");row.classList.toggle("dragging",!anim);c.style.transform=x?`translateX(${x}px)`:"";row.querySelector(".sdel").tabIndex=x?0:-1;document.body.classList.toggle("sw-open",!!x)}
+function swClose(){if(swOpen&&swOpen.isConnected)swSet(swOpen,0,true);swOpen=null;document.body.classList.remove("sw-open");swJustMoved=true;clearTimeout(swClose.t);swClose.t=setTimeout(()=>{swJustMoved=false},400)}
+/* touch: decide on the first movement whether it's a sideways swipe (ours) or a scroll (the page's) */
+function swStart(target,x,y){const row=swRow(target);if(!row||target.closest(".sdel"))return;if(swOpen&&swOpen!==row)swClose();
+  swGesture={row,x0:x,y0:y,base:swOpen===row?-SW:0,dir:null}}
+function swMove(x,y,ev){const g=swGesture;if(!g)return;const dx=x-g.x0,dy=y-g.y0;
+  if(!g.dir){if(Math.abs(dx)<8&&Math.abs(dy)<8)return;g.dir=Math.abs(dx)>Math.abs(dy)*1.2?"x":"y"}
+  if(g.dir!=="x")return;if(ev.cancelable)ev.preventDefault();swSet(g.row,Math.max(-SW*1.4,Math.min(0,g.base+dx)),false)}
+function swEnd(){const g=swGesture;swGesture=null;if(!g||g.dir!=="x")return;swJustMoved=true;clearTimeout(swClose.t);swClose.t=setTimeout(()=>{swJustMoved=false},350);
+  const m=new DOMMatrixReadOnly(getComputedStyle(g.row.querySelector(".sw")).transform).m41;
+  if(m<-SW/2){swSet(g.row,-SW,true);swOpen=g.row}else{swSet(g.row,0,true);if(swOpen===g.row)swOpen=null}}
+$("list").addEventListener("touchstart",e=>{if(e.touches.length!==1){swGesture=null;return}swStart(e.target,e.touches[0].clientX,e.touches[0].clientY)},{passive:true});
+$("list").addEventListener("touchmove",e=>{if(e.touches.length===1)swMove(e.touches[0].clientX,e.touches[0].clientY,e)},{passive:false});
+$("list").addEventListener("touchend",swEnd);$("list").addEventListener("touchcancel",swEnd);
+/* mouse (computers): drag works the same way */
+$("list").addEventListener("pointerdown",e=>{if(e.pointerType==="mouse"&&e.button===0)swStart(e.target,e.clientX,e.clientY)});
+document.addEventListener("pointermove",e=>{if(e.pointerType==="mouse"&&swGesture)swMove(e.clientX,e.clientY,e)});
+document.addEventListener("pointerup",e=>{if(e.pointerType==="mouse")swEnd()});
+/* taps: Delete deletes; a tap anywhere else while a row is open just closes it */
+$("list").addEventListener("click",e=>{
+  const d=e.target.closest(".sdel");if(d){e.stopImmediatePropagation();const row=swRow(d);swOpen=null;row.classList.add("gone");setTimeout(()=>deleteEntry(d.dataset.del),180);return}
+  if(swJustMoved||swOpen){e.stopImmediatePropagation();if(swOpen)swClose()}},true);
+document.addEventListener("pointerdown",e=>{if(swOpen&&!swOpen.contains(e.target))swClose()});
+document.addEventListener("scroll",()=>{if(swOpen)swClose()},{passive:true});
 
 /* ---- title suggestions ----
    Only the text typed in the Title box is sent, to Wikipedia (films, TV, books, games)
