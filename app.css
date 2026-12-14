@@ -81,3 +81,18 @@ legend{font-size:14px;font-weight:600;padding:0 4px}
 .imp:first-child{border-top:0}.imp>div{display:grid;gap:2px}.imp b{overflow-wrap:anywhere}.imp small{font-size:13px;color:var(--mut);overflow-wrap:anywhere}
 .imp .del{margin:0;flex:none}
 #cdlg form{padding:20px}
+
+progress{width:100%;height:6px;accent-color:var(--acc)}
+.item progress{grid-column:2;height:4px}
+.nx{min-height:36px;padding:0 12px;border-radius:99px;border:1px solid var(--acc);background:none;color:var(--ink);font-weight:600;cursor:pointer;margin-left:6px}
+.caught{font-size:13px;color:var(--mut);margin-left:6px}
+#edlg form{max-width:560px}
+#eseas details{border-top:1px solid var(--line);padding:6px 0}
+#eseas summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+#eseas summary small{font-weight:400;color:var(--mut);margin-left:8px}
+.eps{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 12px}
+.eps small{color:var(--mut);font-size:12px}
+.srow{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:8px 0}
+.srow label{display:flex;flex-direction:column;font-size:13px}
+.srow input{width:90px}
+#edlg *{-webkit-tap-highlight-color:transparent}

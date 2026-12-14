@@ -66,7 +66,7 @@
   </section>
   <section class="grid">
     <h3>Import</h3>
-    <p class="src">Bring in entries from an Excel or CSV file (Google Sheets, Sequel and others), a pasted list of titles, or a Media log backup. Files are read on this device.</p>
+    <p class="src">Bring in entries from an Excel or CSV file (Google Sheets, Sequel and others), a Sofa Time JSON export, a pasted list of titles, or a Media log backup. Files are read on this device.</p>
     <div class="btns"><button class="btn" id="imp" type="button">Import…</button></div>
   </section>
   <section class="grid">
@@ -78,6 +78,14 @@
     <h3>Privacy</h3>
     <p class="src">Your entries are never sent anywhere. The only thing that leaves the phone is what you type in the Title box, sent to Wikipedia to suggest titles.</p>
   </section>
+</form></dialog>
+
+<dialog id="edlg"><form method="dialog" class="grid">
+  <div class="top"><h2 id="et">Episodes</h2><button class="btn" id="ex" type="button">Done</button></div>
+  <p class="src" id="eprog"></p><progress id="epb" max="1" value="0"></progress>
+  <div id="enext" class="btns"></div>
+  <div id="eseas"></div>
+  <div class="btns"><button class="btn" id="eadds" type="button">+ Add season</button><button class="btn" id="eedit" type="button">Edit details</button></div>
 </form></dialog>
 
 <dialog id="cdlg"><form method="dialog" class="grid">

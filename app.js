@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="22";
+const VERSION="23";
 const TYPES=[["film","Movie","MOV"],["show","TV show","TV"],["book","Book","BK"],["manga","Manga","MG"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -16,6 +16,9 @@ const newId=()=>crypto.randomUUID?crypto.randomUUID():[...crypto.getRandomValues
 /* ratings: 1–10 in steps of 0.25; 0 means not rated */
 const toScore=v=>v>0?Math.max(1,Math.min(10,Math.round(v*4)/4)):0;
 const score=v=>v?String(+(+v).toFixed(2)):"";
+/* TV: w = watched episodes {"1x3":"2024-05-01" or "" if the date is unknown}, sl = episodes per season {"1":10} */
+const cleanW=w=>{const o={};if(w&&typeof w==="object")for(const k of Object.keys(w).slice(0,20000)){const m=k.match(/^(\d{1,3})x(\d{1,5})$/);if(m&&+m[2]>0)o[+m[1]+"x"+ +m[2]]=/^\d{4}-\d{2}-\d{2}$/.test(w[k])?w[k]:""}return o};
+const cleanSl=v=>{const o={};if(v&&typeof v==="object")for(const k of Object.keys(v).slice(0,500))if(/^\d{1,3}$/.test(k)&&+v[k]>=0&&+v[k]<=9999)o[+k]=Math.floor(+v[k]);return o};
 const clean=o=>({
   t:String(o.t||"").trim().slice(0,200),
   type:TYPES.some(x=>x[0]===o.type)?o.type:"other",
@@ -27,6 +30,8 @@ const clean=o=>({
   ib:/^[\w-]{1,64}$/.test(o.ib||"")?o.ib:"", /* which import created it, if any */
   d:/^\d{4}-\d{2}-\d{2}$/.test(o.d||"")?o.d:"",
   n:String(o.n||"").slice(0,4000),
+  w:cleanW(o.w),sl:cleanSl(o.sl),
+  im:/^tt\d{5,10}$/.test(o.im||"")?o.im:"",
   at:+o.at||Date.now(),
   up:+o.up||Date.now()
 });
@@ -79,10 +84,10 @@ function render(){
   const a=[...items.entries()].filter(([,x])=>(!ftype||x.type===ftype)&&(!fs||x.st===fs)&&(!q||(x.t+" "+x.c+" "+x.se+" "+x.n).toLowerCase().includes(q)));
   const cmp={upd:(a,b)=>b[1].up-a[1].up,rate:(a,b)=>b[1].s-a[1].s||b[1].up-a[1].up,date:(a,b)=>(b[1].d||"").localeCompare(a[1].d||""),series:(a,b)=>(!a[1].se)-(!b[1].se)||a[1].se.localeCompare(b[1].se)||(parseFloat(a[1].sn)||0)-(parseFloat(b[1].sn)||0)||a[1].t.localeCompare(b[1].t),az:(a,b)=>a[1].t.localeCompare(b[1].t)}[so];
   a.sort(cmp);
-  $("list").innerHTML=a.slice(0,shown).map(([id,x])=>{const T=TYPES.find(t=>t[0]===x.type);return `<div class="item" data-id="${esc(id)}" tabindex="0" role="button">
+  $("list").innerHTML=a.slice(0,shown).map(([id,x])=>{const T=TYPES.find(t=>t[0]===x.type),tv=tvBits(id,x);return `<div class="item" data-id="${esc(id)}" tabindex="0" role="button">
     <div class="tag" aria-hidden="true">${T[2]}</div><h2>${esc(x.t)}</h2>
-    <div class="meta">${esc(T[1])}${x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):""} · ${ST[x.st]}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""} ${x.s?`<span class="score" aria-label="Rated ${score(x.s)} out of 10">${score(x.s)}</span>`:""}</div>
-    ${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
+    <div class="meta">${esc(T[1])}${x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):""} · ${ST[x.st]}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""}${tv[0]} ${x.s?`<span class="score" aria-label="Rated ${score(x.s)} out of 10">${score(x.s)}</span>`:""}</div>
+    ${tv[1]}${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
   if(moreObs){moreObs.disconnect();if($("more"))moreObs.observe($("more"))}
   const all=[...items.values()],rated=all.filter(x=>x.s),yr=String(new Date().getFullYear());
   $("stats").innerHTML=[[all.length,"Entries"],[all.filter(x=>x.st==="done"&&x.d.startsWith(yr)).length,"Finished in "+yr],[rated.length?score(rated.reduce((n,x)=>n+x.s,0)/rated.length):"–","Average rating"],[all.filter(x=>x.st==="want").length,"On the list"]].map(s=>`<div><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
@@ -100,8 +105,65 @@ function openForm(id){
   $("fdel").classList.toggle("hide",!id);syncSeries();$("dlg").showModal();
 }
 $("add").onclick=()=>openForm(null);
-$("list").onclick=e=>{if(e.target.id==="more"){showMore();return}const it=e.target.closest(".item");if(it)openForm(it.dataset.id)};
-$("list").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){const it=e.target.closest(".item");if(it){e.preventDefault();openForm(it.dataset.id)}}};
+const openItem=id=>{const x=items.get(id);if(x&&x.type==="show")openEps(id);else openForm(id)};
+$("list").onclick=e=>{if(e.target.id==="more"){showMore();return}const nb=e.target.closest("[data-nx]");if(nb){quickMark(nb.dataset.nx);return}const it=e.target.closest(".item");if(it)openItem(it.dataset.id)};
+$("list").onkeydown=e=>{if(e.target.closest("button"))return;if(e.key==="Enter"||e.key===" "){const it=e.target.closest(".item");if(it){e.preventDefault();openItem(it.dataset.id)}}};
+
+/* ---- TV episode tracking (all on the device; episode lists come from your imports or what you add) ---- */
+const seasonsOf=x=>{const n={};for(const [k,v] of Object.entries(x.sl||{}))n[k]=Math.max(n[k]||0,v);for(const k of Object.keys(x.w||{})){const [a,e]=k.split("x").map(Number);n[a]=Math.max(n[a]||0,e)}
+  return Object.keys(n).map(Number).sort((a,b)=>(a===0)-(b===0)||a-b).map(a=>[a,n[a]])};
+function progress(x){let tot=0,seen=0,next=null;const ss=seasonsOf(x).filter(z=>z[0]>0);
+  for(const [a,n] of ss){tot+=n;for(let e=1;e<=n;e++){if((a+"x"+e) in x.w)seen++;else if(!next)next=[a,e]}}
+  return {tot,seen,next,ss}}
+const epName=(a,e)=>"S"+a+"E"+e;
+async function changeShow(id,fn){const x=items.get(id);if(!x)return null;const y=clean({...x,w:{...x.w},sl:{...x.sl},up:Date.now()});fn(y);items.set(id,y);render();if($("edlg").open&&eid===id)drawEps();await put(id,y);return x}
+const watch=(k,d)=>y=>{y.w[k]=d;if(y.st==="want")y.st="doing"};
+async function quickMark(id){const x=items.get(id);const p=x&&progress(x);if(!p||!p.next)return;const k=p.next.join("x");
+  await changeShow(id,watch(k,today()));toast("Watched "+epName(...p.next)+" of “"+x.t.slice(0,30)+"”",()=>{items.set(id,x);render();put(id,x)})}
+function tvBits(id,x){
+  if(x.type!=="show")return ["",""];const p=progress(x);if(!p.tot)return ["",""];
+  const last=p.ss[p.ss.length-1];
+  const nx=x.st==="drop"?"":p.next?`<button class="nx" type="button" data-nx="${esc(id)}" aria-label="Mark ${epName(...p.next)} watched">✓ ${epName(...p.next)}</button>`:`<span class="caught">Caught up</span>`;
+  return [` · ${p.seen}/${p.tot} episodes${nx}`,`<progress max="${p.tot}" value="${p.seen}" aria-label="${p.seen} of ${p.tot} episodes watched"></progress>`];
+}
+let eid=null,openS=new Set();
+function openEps(id){eid=id;const p=progress(items.get(id));openS=new Set([p.next?p.next[0]:p.ss.length?p.ss[p.ss.length-1][0]:1]);drawEps();$("edlg").showModal()}
+function drawEps(){
+  const x=items.get(eid);if(!x){$("edlg").close();return}
+  const p=progress(x),last=p.ss[p.ss.length-1];
+  $("et").textContent=x.t;
+  $("eprog").textContent=(p.tot?p.seen+" of "+p.tot+" episodes watched":"No episodes yet. Tap + Add season, then set how many episodes it has.")+" · "+ST[x.st];
+  $("epb").max=p.tot||1;$("epb").value=p.seen;
+  $("enext").innerHTML=p.next?`<button class="btn pri" type="button" data-mk="${p.next.join("x")}">✓ Watched ${epName(...p.next)}</button>`
+    :last?`<span class="src">All listed episodes watched. If more are out:</span><button class="btn" type="button" data-mk="${last[0]}x${last[1]+1}">✓ ${epName(last[0],last[1]+1)}</button><button class="btn" type="button" data-mk="${last[0]+1}x1">✓ ${epName(last[0]+1,1)}</button>`:"";
+  $("eseas").innerHTML=seasonsOf(x).map(([a,n])=>{let c=0;const eps=[];
+    for(let e=1;e<=n;e++){const k=a+"x"+e,on=k in x.w;if(on)c++;eps.push(`<label class="chk"><input type="checkbox" data-ep="${k}"${on?" checked":""}> E${e}${on&&x.w[k]?` <small>${esc(x.w[k])}</small>`:""}</label>`)}
+    return `<details data-s="${a}"${openS.has(a)?" open":""}><summary>${a?"Season "+a:"Specials"}<small>${c}/${n} watched</small></summary><div class="eps">${eps.join("")}</div>
+      <div class="srow"><label>Episodes<input type="number" inputmode="numeric" min="0" max="9999" data-sl="${a}" value="${n}"></label>${n?`<button class="btn" type="button" data-all="${a}">${c===n?"Unmark all":"Mark all watched"}</button>`:""}<button class="btn" type="button" data-addep="${a}">+ Add episode</button></div></details>`}).join("");
+}
+const countOf=(x,a)=>(seasonsOf(x).find(z=>z[0]===a)||[0,0])[1];
+$("eseas").addEventListener("toggle",e=>{const d=e.target.closest&&e.target.closest("details");if(d){const a=+d.dataset.s;d.open?openS.add(a):openS.delete(a)}},true);
+$("edlg").addEventListener("click",e=>{const b=e.target.closest("button");if(!b||!eid)return;const d=b.dataset;
+  if(d.mk){openS.add(+d.mk.split("x")[0]);changeShow(eid,watch(d.mk,today()))}
+  else if(d.all){const a=+d.all,x=items.get(eid),n=countOf(x,a);let all=true;for(let i=1;i<=n;i++)if(!((a+"x"+i) in x.w))all=false;
+    /* marking a whole season at once: the date is left unknown rather than claiming today */
+    changeShow(eid,y=>{for(let i=1;i<=n;i++){const k=a+"x"+i;if(all)delete y.w[k];else if(!(k in y.w))y.w[k]=""}if(!all&&y.st==="want")y.st="doing"});
+    if(all)toast("Unmarked season "+a,()=>{items.set(eid,x);render();drawEps();put(eid,x)})}
+  else if(d.addep){const a=+d.addep;changeShow(eid,y=>{y.sl[a]=countOf(y,a)+1})}
+});
+$("eseas").addEventListener("change",e=>{const t=e.target,d=t.dataset;
+  if(d.ep){const on=t.checked;changeShow(eid,on?watch(d.ep,today()):y=>{delete y.w[d.ep]})}
+  else if(d.sl!=null){const v=Math.max(0,Math.min(9999,parseInt(t.value,10)||0)),a=+d.sl,x=items.get(eid);
+    let hi=0;for(const k of Object.keys(x.w)){const [s2,e2]=k.split("x").map(Number);if(s2===a)hi=Math.max(hi,e2)}
+    if(v<hi)toast("Season "+a+" has episode "+hi+" marked watched, so it can't have fewer episodes. Untick it first.");
+    changeShow(eid,y=>{y.sl[a]=v})}
+});
+$("eadds").onclick=()=>{const x=items.get(eid);if(!x)return;const a=seasonsOf(x).filter(z=>z[0]>0).reduce((m,z)=>Math.max(m,z[0]),0)+1;openS.add(a);
+  changeShow(eid,y=>{y.sl[a]=0}).then(()=>{const i=$("eseas").querySelector(`[data-sl="${a}"]`);if(i){i.focus();i.select()}})};
+$("ex").onclick=()=>$("edlg").close();
+$("eedit").onclick=()=>openForm(eid);
+$("dlg").addEventListener("close",()=>{if($("edlg").open)drawEps()});
+$("edlg").addEventListener("close",()=>{eid=null;setTimeout(maybeReload,0)});
 $("fx").onclick=()=>$("dlg").close();
 $("fst").onchange=()=>{const done=$("fst").value==="done";if(done&&!$("fd").value)$("fd").value=today();if(!done&&$("fd").value===today())$("fd").value=""};
 
@@ -114,7 +176,7 @@ async function put(id,x){try{await dbPut(id,x)}catch(e){toast("Could not save on
 $("f").onsubmit=async e=>{
   e.preventDefault();
   const old=edit?items.get(edit):null;
-  const x=clean({t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,c:$("fc").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
+  const x=clean({...(old||{}),t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,c:$("fc").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
   if(!x.t)return;
   const id=edit||newId();
   $("dlg").close();items.set(id,x);render();await put(id,x);showBackup();
@@ -277,14 +339,34 @@ const pickCol=(head,f,used)=>{
 let imp=null; /* {name, head:[...], rows:[[...]]} */
 /* categories to bring in when the file says each row's type; TV shows start unticked, and the choice is remembered.
    Rows of retired types (podcasts, albums) are always left out. */
-let excl=new Set(["show"]);const incl={has:t=>!excl.has(t)};
+let excl=new Set(["show"]),sofaExcl=new Set();const incl={has:t=>!(imp&&imp.sofa?sofaExcl:excl).has(t)};
 const norm=h=>String(h||"").trim().replace(/([a-z])([A-Z])/g,"$1 $2").toLowerCase().replace(/[_\-.:]+/g," ").replace(/\s+/g," ").trim();
+/* Sofa Time export: a list of shows and movies; each show lists the episodes you watched, by season.
+   A date in 1970 means Sofa Time doesn't know it. */
+function sofaTable(lists,name){
+  const day=v=>{if(!v)return "";const d=new Date(v);if(isNaN(d)||d.getFullYear()<1980)return "";return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+  const head=["Media Type","Title","Status","Date Completed","IMDb ID"],rows=[],eps=[];
+  for(const [key,arr] of lists)for(const o of arr.slice(0,MAXROWS)){
+    if(!o||typeof o!=="object"||!String(o.title||"").trim()||rows.length>=MAXROWS)continue;
+    const tv=o.type==="tv"||Array.isArray(o.seasons),w={};let last="";
+    if(tv)for(const se of Array.isArray(o.seasons)?o.seasons:[])for(const e of se&&Array.isArray(se.episodes)?se.episodes:[]){
+      const a=parseInt(se.number,10),n=parseInt(e&&e.number,10);if(!(a>=0&&n>0)||(e.plays!=null&&!(+e.plays>0)))continue;
+      const d=day(e.watchedAt||e.addedDate);w[a+"x"+n]=d;if(d>last)last=d}
+    const listed=/watch ?list|want|plan|queue|later/i.test(key+" "+(name||""));
+    const st=typeof o.status==="string"&&o.status?o.status:listed?"want":tv?(Object.keys(w).length?"watching":"want"):"completed";
+    rows.push([tv?"TV Show":"Movie",String(o.title).trim(),st,tv?last:day(o.watchedAt),String(o.imdb||"")]);eps.push(tv?w:null);
+  }
+  if(!rows.length)throw new Error("Couldn't find any shows or movies in that file.");
+  return {name,head,rows,eps,sofa:true};
+}
 function toTable(text,name){
   text=String(text||"");if(!text.trim())throw new Error("There's nothing to import.");
   const tt=text.trim();
   if(tt[0]==="{"||tt[0]==="["){
     let j;try{j=JSON.parse(tt)}catch(e){throw new Error("That file isn't valid JSON.")}
     if(j&&j.app==="media-log"&&Array.isArray(j.items))return {backup:j.items};
+    const lists=Array.isArray(j)?[["",j]]:Object.entries(j||{}).filter(([,v])=>Array.isArray(v));
+    if(lists.some(([,a])=>a.slice(0,50).some(o=>o&&typeof o==="object"&&typeof o.title==="string"&&(Array.isArray(o.seasons)||/^(tv|movie)$/.test(o.type)&&("tmdb" in o||"imdb" in o)))))return sofaTable(lists,name);
     const arr=Array.isArray(j)?j:Object.values(j||{}).find(Array.isArray);
     if(!arr||!arr.length||typeof arr[0]!=="object")throw new Error("Couldn't find a list of entries in that file.");
     const head=[...new Set(arr.slice(0,MAXROWS).flatMap(o=>Object.keys(o||{})))].slice(0,40);
@@ -393,7 +475,7 @@ function buildEntries(){
   const fixedType=$("itype").value,fixedSt=$("ist").value,now=Date.now();
   /* extra columns some trackers export (e.g. Sequel): show name, episode, and rated-on as a fallback date */
   const hx=re=>imp.head.findIndex((h,i)=>re.test(norm(h))&&!Object.values(ci).includes(i));
-  const showCol=hx(/^(show title|show name|series title|series name)$/),epCol=hx(/^(episode|episode number)$/),ratedCol=hx(/^(date rated|rated on|rated at)$/);
+  const imCol=hx(/^(imdb|imdb id|const)$/),showCol=hx(/^(show title|show name|series title|series name)$/),epCol=hx(/^(episode|episode number)$/),ratedCol=hx(/^(date rated|rated on|rated at)$/);
   const raw=(r,c)=>c>=0?String(r[c]??"").trim():"";
   let skipped=0;const left={};
   const list=imp.rows.map((r,i)=>{
@@ -412,13 +494,17 @@ function buildEntries(){
     if(fixedType==="col"&&(!incl.has(type)||!OFFER.some(o=>o[0]===type))){left[type]=(left[type]||0)+1;return null}
     let st=fixedSt==="col"?statusOf(cell(r,"st")):fixedSt;
     if(!st)st=rt||d?"done":"want";
-    return clean({t,type,st,s:rt,d:st==="done"?d:"",c:cell(r,"c"),n:cell(r,"n"),se:SERIES[type]?se:"",sn:SERIES[type]?sn.replace(/^#/,""):"",at:now-i,up:now-i});
+    return clean({t,type,st,s:rt,d:st==="done"?d:"",w:type==="show"&&imp.eps?imp.eps[i]:null,im:raw(r,imCol),c:cell(r,"c"),n:cell(r,"n"),se:SERIES[type]?se:"",sn:SERIES[type]?sn.replace(/^#/,""):"",at:now-i,up:now-i});
   }).filter(Boolean);
   return {list,skipped,left};
 }
 function importPlan(){
   const {list:all,skipped,left}=buildEntries(),have=new Set([...items.values()].map(x=>x.t.toLowerCase()+"|"+x.type)),seen=new Set(),add=[];let dup=0;
+  const byKey=new Map();for(const [id,x] of items){const k=x.t.toLowerCase()+"|"+x.type;if(!byKey.has(k))byKey.set(k,id)}
+  const eps=new Map(); /* show id -> episodes in the file it doesn't have yet */
   for(const x of all){const k=x.t.toLowerCase()+"|"+x.type,k2=k+"|"+x.d;
+    if($("iskip").checked&&have.has(k)&&x.type==="show"){const id=byKey.get(k),cur=items.get(id).w,nw=eps.get(id)||{};
+      for(const [ek,v] of Object.entries(x.w))if(!(ek in cur))nw[ek]=v;if(Object.keys(nw).length)eps.set(id,nw)}
     if(($("iskip").checked&&have.has(k))||seen.has(k2)){dup++;continue}seen.add(k2);add.push(x)}
   /* optionally bring in the file's rating for titles already in the log (same title and type);
      if the file lists a title more than once, its latest-dated rating wins */
@@ -428,20 +514,22 @@ function importPlan(){
     for(const x of all){if(!x.s)continue;for(const id of idx.get(x.t.toLowerCase()+"|"+x.type)||[]){const p=upd.get(id);if(!p||(x.d||"")>=(p.d||""))upd.set(id,{s:x.s,d:x.d})}}
     for(const [id,u] of upd)if(items.get(id).s===u.s)upd.delete(id);
   }
-  return {add,dup,skipped,left,upd};
+  return {add,dup,skipped,left,upd,eps};
 }
 function drawImport(){
-  const {add,dup,skipped,left,upd}=importPlan();
+  const {add,dup,skipped,left,upd,eps}=importPlan();
   const byCol=$("itype").value==="col";$("iinc").classList.toggle("hide",!byCol);
   if(byCol){
     const ci=colOf("type"),n={};for(const r of imp.rows){const v=ci>=0?String(r[ci]??""):"";if(/\b(episode|season)s?\b/i.test(v))continue;const t=typeOf(v)||"other";n[t]=(n[t]||0)+1}
     $("iincl").innerHTML=OFFER.filter(t=>n[t[0]]).map(t=>`<label class="chk"><input type="checkbox" data-t="${t[0]}"${incl.has(t[0])?" checked":""}> ${esc(plural(t[1]))} (${n[t[0]]})</label>`).join("");
   }
   const leftN=Object.values(left||{}).reduce((a,b)=>a+b,0);
-  $("iprev").innerHTML=add.slice(0,5).map(x=>`<div><b>${esc(x.t)}</b><br><small>${esc(label(x.type))}${x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):""} · ${ST[x.st]}${x.s?" · "+score(x.s)+"/10":""}${x.d?" · "+esc(x.d):""}${x.c?" · "+esc(x.c):""}${x.n?" · "+esc(x.n.slice(0,60)):""}</small></div>`).join("")||"<div>Nothing to import with these settings.</div>";
+  $("iprev").innerHTML=add.slice(0,5).map(x=>`<div><b>${esc(x.t)}</b><br><small>${esc(label(x.type))}${x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):""} · ${ST[x.st]}${x.s?" · "+score(x.s)+"/10":""}${x.d?" · "+esc(x.d):""}${Object.keys(x.w).length?" · "+Object.keys(x.w).length+" episodes watched":""}${x.c?" · "+esc(x.c):""}${x.n?" · "+esc(x.n.slice(0,60)):""}</small></div>`).join("")||"<div>Nothing to import with these settings.</div>";
   const ups=[...upd].slice(0,5).map(([id,u])=>{const x=items.get(id);return `<div><b>${esc(x.t)}</b><br><small>Rating ${x.s?score(x.s):"none"} → ${score(u.s)}</small></div>`}).join("");
-  if(ups)$("iprev").innerHTML=(add.length?$("iprev").innerHTML:"")+ups;
-  const parts=[];if(add.length)parts.push("Import "+add.length+(add.length===1?" entry":" entries"));if(upd.size)parts.push((parts.length?"update ":"Update ")+upd.size+(upd.size===1?" rating":" ratings"));
+  const epl=[...eps].slice(0,5).map(([id,nw])=>`<div><b>${esc(items.get(id).t)}</b><br><small>+${Object.keys(nw).length} watched ${Object.keys(nw).length===1?"episode":"episodes"}</small></div>`).join("");
+  if(ups||epl)$("iprev").innerHTML=(add.length?$("iprev").innerHTML:"")+ups+epl;
+  const epN=[...eps.values()].reduce((n,o)=>n+Object.keys(o).length,0);
+  const parts=[];if(add.length)parts.push("Import "+add.length+(add.length===1?" entry":" entries"));if(upd.size)parts.push((parts.length?"update ":"Update ")+upd.size+(upd.size===1?" rating":" ratings"));if(eps.size)parts.push((parts.length?"add ":"Add ")+epN+(epN===1?" episode":" episodes")+" to "+eps.size+(eps.size===1?" show":" shows"));
   $("igo").textContent=parts.join(" · ")||"Import";$("igo").disabled=!parts.length;
   $("ifound").textContent=imp.rows.length+(imp.rows.length===1?" row":" rows")+" found"+(imp.name?" in "+imp.name:"")+(dup?" · "+dup+" already in your log or repeated, will be skipped":"")+(skipped?" · "+skipped+(skipped===1?" episode or season row":" episode or season rows")+" left out":"")+(leftN?" · "+leftN+" in unticked or removed categories, left out":"")+(upd.size?" · "+upd.size+(upd.size===1?" rating":" ratings")+" will be updated":"")+".";
 }
@@ -544,7 +632,7 @@ $("ifile").onchange=async e=>{
   readImport(new TextDecoder().decode(buf),f.name);
 };
 $("inext").onclick=()=>readImport($("ipaste").value,"");
-$("is2").addEventListener("change",e=>{if(e.target.dataset&&e.target.dataset.t){e.target.checked?excl.delete(e.target.dataset.t):excl.add(e.target.dataset.t);metaSet("importExclude",[...excl]).catch(()=>{})}if(e.target.id&&e.target.id.startsWith("im_"))showTypeStatusOptions();drawImport()});
+$("is2").addEventListener("change",e=>{if(e.target.dataset&&e.target.dataset.t){const set=imp&&imp.sofa?sofaExcl:excl;e.target.checked?set.delete(e.target.dataset.t):set.add(e.target.dataset.t);if(set===excl)metaSet("importExclude",[...excl]).catch(()=>{})}if(e.target.id&&e.target.id.startsWith("im_"))showTypeStatusOptions();drawImport()});
 function showTypeStatusOptions(){
   const t=$("itype").value,s=$("ist").value,hasType=colOf("type")>=0,hasSt=colOf("st")>=0;
   const tOpts=(hasType?'<option value="col">From file</option>':"")+OFFER.map(x=>`<option value="${x[0]}">All ${esc(plural(x[1].toLowerCase().replace("tv ","TV ")))}</option>`).join("").replace("All others","All other");
@@ -553,16 +641,18 @@ function showTypeStatusOptions(){
   $("ist").value=[...$("ist").options].some(o=>o.value===s)?s:(hasSt?"col":"done");
 }
 $("igo").onclick=async()=>{
-  const {add,upd}=importPlan();if(!add.length&&!upd.size)return;
+  const {add,upd,eps}=importPlan();if(!add.length&&!upd.size&&!eps.size)return;
   const ib=newId(),now=Date.now(),rows=add.map(x=>({id:newId(),...x,ib}));
-  const before=[...upd.keys()].map(id=>({id,...items.get(id)}));
-  const changed=[...upd].map(([id,u])=>({id,...items.get(id),s:u.s,up:now}));
+  const ch=new Map();for(const [id,u] of upd)ch.set(id,{...items.get(id),s:u.s,up:now});
+  for(const [id,nw] of eps){const c=ch.get(id)||{...items.get(id),up:now};c.w={...c.w,...nw};if(c.st==="want")c.st="doing";ch.set(id,c)}
+  const before=[...ch.keys()].map(id=>({id,...items.get(id)}));
+  const changed=[...ch].map(([id,x])=>({id,...x}));
   $("igo").disabled=true;
   try{await dbPutMany(rows.concat(changed))}catch(e){toast("Could not save on this device");$("igo").disabled=false;return}
   for(const r of rows.concat(changed)){const{id,...x}=r;items.set(id,x)}
   if(rows.length){importLog.unshift({id:ib,name:cut(imp.name||"Pasted list",120),at:now});importLog=importLog.slice(0,200);metaSet("imports",importLog).catch(()=>{})}
   $("idlg").close();render();showBackup();
-  const msg=[];if(rows.length)msg.push("Imported "+rows.length+(rows.length===1?" entry":" entries"));if(changed.length)msg.push((msg.length?"updated ":"Updated ")+changed.length+(changed.length===1?" rating":" ratings"));
+  const msg=[];if(rows.length)msg.push("Imported "+rows.length+(rows.length===1?" entry":" entries"));if(upd.size)msg.push((msg.length?"updated ":"Updated ")+upd.size+(upd.size===1?" rating":" ratings"));if(eps.size)msg.push((msg.length?"added episodes to ":"Added episodes to ")+eps.size+(eps.size===1?" show":" shows"));
   toast(msg.join(", "),async()=>{
     for(const r of rows)items.delete(r.id);for(const r of before){const{id,...x}=r;items.set(id,x)}render();
     try{await tx("items","readwrite",s=>{for(const r of rows)s.delete(r.id);for(const r of before)s.put(r)})}catch(e){}
@@ -589,7 +679,7 @@ $("igo").onclick=async()=>{
 })();
 /* ---- updates: check whenever the app is opened or brought back, reload once a new version is ready ---- */
 let updateReady=false;
-function maybeReload(){if(updateReady&&!writing&&!$("dlg").open&&!$("idlg").open&&!$("sdlg").open&&!$("cdlg").open){updateReady=false;location.reload()}}
+function maybeReload(){if(updateReady&&!writing&&!$("dlg").open&&!$("idlg").open&&!$("sdlg").open&&!$("cdlg").open&&!$("edlg").open){updateReady=false;location.reload()}}
 if("serviceWorker" in navigator){
   let hadController=!!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!hadController){hadController=true;return}updateReady=true;maybeReload()});
