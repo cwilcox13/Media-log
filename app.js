@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="39";
+const VERSION="40";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -115,7 +115,10 @@ function render(){
   $("cnow").textContent=n.now;$("cdoing").textContent=n.doing;$("cdone").textContent=n.done;
   const a=hits.filter(([,x])=>tabOf(x)===tab&&(!fs||x.st===fs));
   const rel=x=>x.rd||(x.type==="show"&&x.tv&&x.tv.pr)||"";
-  const cmp={relnew:(a,b)=>(!rel(a[1]))-(!rel(b[1]))||rel(b[1]).localeCompare(rel(a[1])),relold:(a,b)=>(!rel(a[1]))-(!rel(b[1]))||rel(a[1]).localeCompare(rel(b[1])),upd:(a,b)=>b[1].up-a[1].up,rate:(a,b)=>b[1].s-a[1].s||b[1].up-a[1].up,date:(a,b)=>(b[1].d||"").localeCompare(a[1].d||""),series:(a,b)=>(!a[1].se)-(!b[1].se)||a[1].se.localeCompare(b[1].se)||(parseFloat(a[1].sn)||0)-(parseFloat(b[1].sn)||0)||a[1].t.localeCompare(b[1].t),az:(a,b)=>a[1].t.localeCompare(b[1].t)}[so];
+  /* episodes aired but not watched; caught-up shows and shows without an episode list go last */
+  const leftOf=new Map(),left=x=>{if(!leftOf.has(x)){const p=x.type==="show"?progress(x):null;leftOf.set(x,p&&p.tot&&p.tot>p.seen?p.tot-p.seen:null)}return leftOf.get(x)};
+  const byLeft=dir=>(a,b)=>{const l=left(a[1]),r=left(b[1]);return (l==null)-(r==null)||(l==null?0:dir*(l-r))||b[1].up-a[1].up};
+  const cmp={leftfew:byLeft(1),leftmost:byLeft(-1),relnew:(a,b)=>(!rel(a[1]))-(!rel(b[1]))||rel(b[1]).localeCompare(rel(a[1])),relold:(a,b)=>(!rel(a[1]))-(!rel(b[1]))||rel(a[1]).localeCompare(rel(b[1])),upd:(a,b)=>b[1].up-a[1].up,rate:(a,b)=>b[1].s-a[1].s||b[1].up-a[1].up,date:(a,b)=>(b[1].d||"").localeCompare(a[1].d||""),series:(a,b)=>(!a[1].se)-(!b[1].se)||a[1].se.localeCompare(b[1].se)||(parseFloat(a[1].sn)||0)-(parseFloat(b[1].sn)||0)||a[1].t.localeCompare(b[1].t),az:(a,b)=>a[1].t.localeCompare(b[1].t)}[so];
   /* in Up next, things in progress come before things you want to get to */
   const grouped=false;
   a.sort(grouped?(p,r)=>(p[1].st!=="doing")-(r[1].st!=="doing")||cmp(p,r):cmp);
@@ -139,10 +142,10 @@ function render(){
 }
 $("q").oninput=resetRender;$("fs").onchange=resetRender;
 /* sort choices that make sense here: no ratings in Up next, finish dates only in Finished, series only for books and games */
-const SORTS=[["upd","Recently updated"],["relnew","Release date, newest"],["relold","Release date, oldest"],["rate","Highest rated"],["date","Finished date"],["az","Title A–Z"],["series","Series order"]];
+const SORTS=[["upd","Recently updated"],["leftfew","Fewest episodes left"],["leftmost","Most episodes left"],["relnew","Release date, newest"],["relold","Release date, oldest"],["rate","Highest rated"],["date","Finished date"],["az","Title A–Z"],["series","Series order"]];
 let sortSig="";
 function sortOpts(){const searching=!!$("q").value.trim(),sig=tab+"|"+ftype+"|"+searching+"|"+sorts[tab];if(sig===sortSig)return;sortSig=sig;
-  const ok=k=>k==="rate"?tab!=="now":k==="date"?tab==="done":k==="series"?!searching&&!!SERIES[ftype]:true;
+  const ok=k=>/^left/.test(k)?tab==="doing"&&ftype==="show"&&!searching:k==="rate"?tab!=="now":k==="date"?tab==="done":k==="series"?!searching&&!!SERIES[ftype]:true;
   $("so").innerHTML=SORTS.filter(s=>ok(s[0])).map(s=>`<option value="${s[0]}">${s[1]}</option>`).join("");
   $("so").value=ok(sorts[tab])?sorts[tab]:"upd";if(!$("so").value)$("so").value="upd"}
 $("so").onchange=()=>{setTimeout(()=>{lookNote();if(/^rel/.test($("so").value)&&!pBusy)queueAllPosters()},0);sorts[tab]=$("so").value;try{localStorage.setItem("sorts",JSON.stringify(sorts))}catch(e){}resetRender()};
@@ -205,7 +208,8 @@ function tvBits(id,x){
   const upTxt=p.up?(p.up[2]?epName(p.up[0],p.up[1])+" airs "+nice(p.up[2]):"More episodes announced"):"";
   if(!p.tot)return [upTxt?" · "+esc(upTxt):"",""];
   const nx=x.st==="drop"||x.st==="done"&&!p.next?"":p.next?`<button class="nx" type="button" data-nx="${esc(id)}" aria-label="Mark ${epName(...p.next)} watched">✓ ${epName(...p.next)}</button>`:`<span class="caught">Caught up${upTxt?" · "+esc(upTxt):""}</span>`;
-  return [` · ${p.seen}/${p.tot} episodes${nx}`,`<progress max="${p.tot}" value="${p.seen}" aria-label="${p.seen} of ${p.tot} episodes watched"></progress>`];
+  const lf=/^left/.test($("so").value)&&p.tot>p.seen?` · ${p.tot-p.seen} left`:"";
+  return [` · ${p.seen}/${p.tot} episodes${lf}${nx}`,`<progress max="${p.tot}" value="${p.seen}" aria-label="${p.seen} of ${p.tot} episodes watched"></progress>`];
 }
 
 /* -- TVmaze -- */
