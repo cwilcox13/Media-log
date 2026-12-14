@@ -123,3 +123,6 @@ html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}
 .tabs button[aria-selected=true]{background:var(--acc);color:#fff}
 .grp{margin:18px 0 0;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
 .tabs button{-webkit-tap-highlight-color:transparent}
+#rdlg form{padding:20px}
+.rate #qrminus,.rate #qrplus{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:none;font-size:22px;cursor:pointer;color:var(--ink)}
+#rdlg .fp{width:60px;height:88px}
