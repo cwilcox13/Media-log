@@ -66,3 +66,4 @@ h3{margin:4px 0 0;font-size:16px}
 fieldset{border:1px solid var(--line);border-radius:10px;padding:6px 12px 8px;margin:0}
 legend{font-size:14px;font-weight:600;padding:0 4px}
 .incl{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:0 12px}
+.more{width:100%;margin:14px 0}

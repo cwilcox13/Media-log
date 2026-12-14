@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="13";
+const VERSION="14";
 const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…"],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -59,21 +59,27 @@ function drawRate(){
 }
 $("rate").onclick=e=>{const b=e.target.closest("button");if(!b)return;const i=+b.dataset.i;rating=rating===i?i-.5:rating===i-.5?0:i;drawRate()};
 
+/* long lists are drawn a page at a time; more load as you scroll */
+const PAGE=200;let shown=PAGE;
+const moreObs="IntersectionObserver" in window?new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting))showMore()},{rootMargin:"600px"}):null;
+function showMore(){shown+=PAGE;render()}
+function resetRender(){shown=PAGE;render()}
 function render(){
   const q=$("q").value.trim().toLowerCase(),fs=$("fs").value,so=$("so").value;
   const a=[...items.entries()].filter(([,x])=>(!ftype||x.type===ftype)&&(!fs||x.st===fs)&&(!q||(x.t+" "+x.c+" "+x.n).toLowerCase().includes(q)));
   const cmp={upd:(a,b)=>b[1].up-a[1].up,rate:(a,b)=>b[1].r-a[1].r||b[1].up-a[1].up,date:(a,b)=>(b[1].d||"").localeCompare(a[1].d||""),az:(a,b)=>a[1].t.localeCompare(b[1].t)}[so];
   a.sort(cmp);
-  $("list").innerHTML=a.slice(0,400).map(([id,x])=>{const T=TYPES.find(t=>t[0]===x.type);return `<div class="item" data-id="${esc(id)}" tabindex="0" role="button">
+  $("list").innerHTML=a.slice(0,shown).map(([id,x])=>{const T=TYPES.find(t=>t[0]===x.type);return `<div class="item" data-id="${esc(id)}" tabindex="0" role="button">
     <div class="tag" aria-hidden="true">${T[2]}</div><h2>${esc(x.t)}</h2>
     <div class="meta">${esc(T[1])} · ${ST[x.st]}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""} ${x.r?`<span class="stars" aria-label="${x.r} stars">${stars(x.r)}</span>`:""}</div>
-    ${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div>`}).join("");
+    ${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
+  if(moreObs){moreObs.disconnect();if($("more"))moreObs.observe($("more"))}
   const all=[...items.values()],rated=all.filter(x=>x.r),yr=String(new Date().getFullYear());
   $("stats").innerHTML=[[all.length,"Entries"],[all.filter(x=>x.st==="done"&&x.d.startsWith(yr)).length,"Finished in "+yr],[rated.length?(rated.reduce((s,x)=>s+x.r,0)/rated.length).toFixed(1):"–","Average rating"],[all.filter(x=>x.st==="want").length,"On the list"]].map(s=>`<div><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
   if(ready){$("msg").textContent=items.size?"Nothing matches.":"Nothing logged yet. Tap + Add to log your first film, book or show.";$("msg").classList.toggle("hide",!!a.length)}
 }
-$("q").oninput=render;$("fs").onchange=render;$("so").onchange=render;
-$("types").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;ftype=b.dataset.t;for(const c of $("types").children)c.setAttribute("aria-pressed",c===b);render()};
+$("q").oninput=resetRender;$("fs").onchange=resetRender;$("so").onchange=resetRender;
+$("types").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;ftype=b.dataset.t;shown=PAGE;for(const c of $("types").children)c.setAttribute("aria-pressed",c===b);render()};
 
 function openForm(id){
   edit=id;const x=id?items.get(id):clean({type:"other",st:"done",d:today()});
@@ -82,7 +88,7 @@ function openForm(id){
   $("fdel").classList.toggle("hide",!id);$("dlg").showModal();
 }
 $("add").onclick=()=>openForm(null);
-$("list").onclick=e=>{const it=e.target.closest(".item");if(it)openForm(it.dataset.id)};
+$("list").onclick=e=>{if(e.target.id==="more"){showMore();return}const it=e.target.closest(".item");if(it)openForm(it.dataset.id)};
 $("list").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){const it=e.target.closest(".item");if(it){e.preventDefault();openForm(it.dataset.id)}}};
 $("fx").onclick=()=>$("dlg").close();
 $("fst").onchange=()=>{const done=$("fst").value==="done";if(done&&!$("fd").value)$("fd").value=today();if(!done&&$("fd").value===today())$("fd").value=""};
