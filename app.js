@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="29";
+const VERSION="30";
 const TYPES=[["film","Movie","MOV"],["show","TV show","TV"],["book","Book","BK"],["manga","Manga","MG"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -135,13 +135,19 @@ const epInfo=(x,k)=>x.tv&&x.tv.e&&x.tv.e[k];
 const aired=(x,k)=>{const t=epInfo(x,k);return !t||(!!t[1]&&t[1]<=today())};
 function progress(x){let tot=0,seen=0,next=null,up=null;const ss=seasonsOf(x).filter(z=>z[0]>0);
   for(const [a,n] of ss)for(let e=1;e<=n;e++){const k=epKey(a,e);
-    if(k in x.w){tot++;seen++}else if(aired(x,k)){tot++;if(!next)next=[a,e]}else if(!up)up=[a,e,(epInfo(x,k)||[])[1]||""]}
+    if(k in x.w){tot++;seen++}else if(aired(x,k)){tot++;if(!next)next=[a,e]}
+    /* an ended show's undated leftovers will never air, so they don't count as upcoming */
+    else if(!up&&!(x.tv&&x.tv.st==="Ended"&&!(epInfo(x,k)||[])[1]))up=[a,e,(epInfo(x,k)||[])[1]||""]}
   return {tot,seen,next,up,ss}}
 const epName=(a,e)=>"S"+a+"E"+e;
 const nice=d=>{if(!d)return "";const t=new Date(d+"T12:00:00");return isNaN(t)?d:t.toLocaleDateString([], {day:"numeric",month:"short",year:"numeric"})};
 async function changeShow(id,fn){const x=items.get(id);if(!x)return null;const y=clean({...x,w:{...x.w},sl:{...x.sl},up:Date.now()});fn(y);items.set(id,y);render();if($("edlg").open&&eid===id)drawEps();await put(id,y);return x}
 /* watching the last episode of a show that has ended marks it Finished */
-function autoFinish(y){if(y.tv&&y.tv.st==="Ended"&&y.st!=="done"&&y.st!=="drop"){const p=progress(y);if(p.tot&&!p.next&&!p.up){y.st="done";if(!y.d)y.d=today()}}}
+/* an ended show you're caught up on is Finished, dated by the last episode you watched (or today if no dates are known) */
+function autoFinish(y){if(y.type==="show"&&y.tv&&y.tv.st==="Ended"&&y.st!=="done"&&y.st!=="drop"){const p=progress(y);if(p.tot&&!p.next&&!p.up){y.st="done";if(!y.d)y.d=Object.values(y.w).filter(Boolean).sort().pop()||today()}}}
+/* shows already in the log that are caught up on and have ended */
+function finishCaughtUp(){const ch=[];for(const [id,x] of items){if(x.type!=="show")continue;const y=clean({...x,w:{...x.w}});autoFinish(y);if(y.st!==x.st){items.set(id,y);ch.push({id,...y,was:[x.st,x.d]})}}
+  if(ch.length){render();dbPutMany(ch.map(({was,...r})=>r)).catch(()=>{});toast("Marked "+ch.length+(ch.length===1?" ended show":" ended shows")+" you're caught up on as Finished",async()=>{for(const r of ch){const x=items.get(r.id);if(!x)continue;const y=clean({...x,st:r.was[0],d:r.was[1]});items.set(r.id,y);await put(r.id,y)}render()},8000)}}
 const watch=(k,d)=>y=>{y.w[k]=d;if(y.st==="want")y.st="doing";autoFinish(y)};
 async function quickMark(id){const x=items.get(id);const p=x&&progress(x);if(!p||!p.next)return;const k=epKey(...p.next);
   const y0=await changeShow(id,watch(k,today()));const y=items.get(id);
@@ -872,7 +878,7 @@ $("igo").onclick=async()=>{
     for(const r of await dbAll()){const{id,...x}=r;const c=clean(x);items.set(id,c);if(!("s" in r)||"r" in r)old.push({id,...c})}
     if(old.length)dbPutMany(old).catch(()=>{}); /* save star ratings converted to 1–10 */
     ready=true;$("add").disabled=false;render();showBackup();
-    queueStale();document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()}});window.addEventListener("online",()=>{if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()});
+    finishCaughtUp();queueStale();document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()}});window.addEventListener("online",()=>{if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()});
     loadPosters().then(()=>{render();queueAllPosters()});
     metaGet("imports").then(v=>{if(Array.isArray(v))importLog=v.filter(l=>l&&typeof l.id==="string")}).catch(()=>{});
     Promise.all([metaGet("importExclude"),metaGet("importInclude")]).then(([ex,inc])=>{
