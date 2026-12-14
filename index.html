@@ -34,7 +34,7 @@
 
 <footer>
   Your entries stay on this device and are never sent anywhere. The only thing that leaves the phone is what you type in the Title box, sent to Wikipedia or Apple's podcast directory to suggest titles. Export a backup now and then: if this app's data is cleared or the phone is lost, the backup is the only copy.
-  <div class="btns"><button class="btn" id="exp" type="button">Export backup</button><label class="btn lbl">Import backup<input id="imp" type="file" accept="application/json,.json" class="hide"></label></div>
+  <div class="btns"><button class="btn" id="exp" type="button">Export backup</button><button class="btn" id="imp" type="button">Import…</button></div>
   <p id="bk"></p>
 </footer>
 
@@ -54,6 +54,34 @@
   </div>
   <label>Notes<textarea id="fn" rows="3" maxlength="4000"></textarea></label>
   <div class="btns"><button class="btn del" id="fdel" type="button">Delete</button><button class="btn" id="fx" type="button">Cancel</button><button class="btn pri" type="submit">Save</button></div>
+</form></dialog>
+
+<dialog id="idlg"><form id="iform" method="dialog">
+  <h2>Import</h2>
+  <div id="is1" class="grid">
+    <p class="src">Read on this phone only; nothing is uploaded. Works with a CSV from Google Sheets or Excel, a pasted list of titles, or a Media log backup.</p>
+    <label class="btn lbl">Choose a file…<input id="ifile" type="file" accept=".csv,.tsv,.txt,.json,text/csv,text/plain,text/tab-separated-values,application/json" class="hide"></label>
+    <label>Or paste: one title per line, or rows copied from a spreadsheet<textarea id="ipaste" rows="5" spellcheck="false"></textarea></label>
+    <p id="ierr" class="warn hide"></p>
+    <div class="btns"><button class="btn" id="ix" type="button">Cancel</button><button class="btn pri" id="inext" type="button">Next</button></div>
+  </div>
+  <div id="is2" class="grid hide">
+    <p id="ifound"></p>
+    <p class="src">Match your columns to Media log's fields.</p>
+    <div class="map" id="imap"></div>
+    <div class="row">
+      <label>Import as<select id="itype"></select></label>
+      <label>Mark as<select id="ist"></select></label>
+    </div>
+    <div class="row">
+      <label>Ratings are out of<select id="iscale"><option value="auto">Detect</option><option value="5">5</option><option value="10">10</option><option value="100">100</option></select></label>
+      <label>Dates are written<select id="idmy"><option value="auto">Detect</option><option value="mdy">Month first (12/31/2024)</option><option value="dmy">Day first (31/12/2024)</option></select></label>
+    </div>
+    <label class="chk"><input type="checkbox" id="iskip" checked> Skip titles already in my log</label>
+    <h3>Preview</h3>
+    <div id="iprev"></div>
+    <div class="btns"><button class="btn" id="iback" type="button">Back</button><button class="btn pri" id="igo" type="button">Import</button></div>
+  </div>
 </form></dialog>
 
 <div id="toast" role="status"><span id="tm"></span><button id="tu" type="button">Undo</button></div>

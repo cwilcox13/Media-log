@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="7";
+const VERSION="8";
 const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD"],["other","Other","…"],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -226,15 +226,172 @@ $("exp").onclick=async()=>{
     await metaSet("lastBackup",Date.now());showBackup();
   }catch(e){if(e&&e.name!=="AbortError")toast("Export failed")}
 };
-$("imp").onchange=async e=>{
-  const f=e.target.files[0];e.target.value="";if(!f||!idb)return;
-  if(f.size>5e6){toast("File too large");return}
+/* ---- import: CSV / pasted lists / backups, parsed entirely on the device ---- */
+const MAXROWS=10000;
+function parseDelimited(text){
+  text=text.replace(/^﻿/,"");
+  const first=text.split(/\r?\n/,1)[0];
+  const count=ch=>first.split(ch).length-1;
+  const del=["\t",",",";"].sort((a,b)=>count(b)-count(a))[0];
+  if(!count(del))return text.split(/\r?\n/).map(l=>[l]);
+  const rows=[];let row=[],f="",q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c==='"'&&f==="")q=true;
+    else if(c===del){row.push(f);f=""}
+    else if(c==="\n"||c==="\r"){if(c==="\r"&&text[i+1]==="\n")i++;row.push(f);rows.push(row);row=[];f="";if(rows.length>MAXROWS)break}
+    else f+=c;
+  }
+  if(f!==""||row.length){row.push(f);rows.push(row)}
+  return rows;
+}
+const FIELDS=[
+  ["t","Title",/^(title|name|film|movie|show|book|game|film title|movie title|original title|series|series title)$/],
+  ["r","Rating",/^(rating|my rating|your rating|score|my score|stars|rated|rating \(?out of \d+\)?)$/],
+  ["d","Date finished",/^(date|watched|watched date|date watched|watched on|date rated|finished|finished on|date finished|completed|date completed|completed on|seen|date seen|last watched|logged|logged date|read|date read)$/],
+  ["n","Notes",/^(notes?|review|reviews?|comments?|thoughts|my notes|my review)$/],
+  ["c","Creator",/^(director|directors|directed by|author|authors|creator|creators|studio|developer|host|network|platform)$/],
+  ["type","Type column",/^(type|media type|media|category|kind|format)$/],
+  ["st","Status column",/^(status|state|list|shelf|progress)$/]
+];
+let imp=null; /* {name, head:[...], rows:[[...]]} */
+const norm=h=>String(h||"").trim().toLowerCase().replace(/\s+/g," ");
+function toTable(text,name){
+  text=String(text||"");if(!text.trim())throw new Error("There's nothing to import.");
+  const tt=text.trim();
+  if(tt[0]==="{"||tt[0]==="["){
+    let j;try{j=JSON.parse(tt)}catch(e){throw new Error("That file isn't valid JSON.")}
+    if(j&&j.app==="media-log"&&Array.isArray(j.items))return {backup:j.items};
+    const arr=Array.isArray(j)?j:Object.values(j||{}).find(Array.isArray);
+    if(!arr||!arr.length||typeof arr[0]!=="object")throw new Error("Couldn't find a list of entries in that file.");
+    const head=[...new Set(arr.slice(0,MAXROWS).flatMap(o=>Object.keys(o||{})))].slice(0,40);
+    return {name,head,rows:arr.slice(0,MAXROWS).map(o=>head.map(h=>{const v=o&&o[h];return v==null?"":typeof v==="object"?(Array.isArray(v)?v.join(", "):JSON.stringify(v)):String(v)}))};
+  }
+  let rows=parseDelimited(text).filter(r=>r.some(c=>String(c).trim()));
+  if(!rows.length)throw new Error("There's nothing to import.");
+  const known=rows[0].some(h=>FIELDS.some(f=>f[2].test(norm(h))));
+  if(rows[0].length===1&&!known){ /* a plain list of titles */
+    return {name,head:["Title"],rows:rows.map(r=>[String(r[0]).replace(/^\s*(?:[-*•·▪◦☐☑✓✔]|\d+[.)])\s+/,"").trim()]).filter(r=>r[0])};
+  }
+  if(!known&&rows[0].length>1)return {name,head:rows[0].map((h,i)=>"Column "+(i+1)+(String(h).trim()?" (e.g. "+String(h).trim().slice(0,24)+")":"")),rows,guess:true};
+  return {name,head:rows[0].map((h,i)=>String(h).trim()||"Column "+(i+1)),rows:rows.slice(1)};
+}
+const statusOf=v=>{v=norm(v);if(!v)return null;
+  if(/want|watchlist|wishlist|to (watch|read|play|listen)|plan|backlog|queue|later|not started|unwatched|unread/.test(v))return "want";
+  if(/drop|abandon|dnf|did not finish|gave up|quit/.test(v))return "drop";
+  if(/(watching|reading|playing|listening|in progress|current|started|ongoing|paused|on hold)/.test(v))return "doing";
+  if(/watched|read|played|finish|complete|done|seen|beaten|yes|true|✓|✔/.test(v))return "done";
+  return null};
+const typeOf=v=>{v=norm(v);if(!v)return null;
+  if(/podcast/.test(v))return "pod";if(/(tv|show|series|season|episode|anime)/.test(v))return "show";
+  if(/(film|movie|documentary)/.test(v))return "film";if(/(book|novel|comic|manga|audiobook)/.test(v))return "book";
+  if(/game/.test(v))return "game";return "other"};
+function ratingOf(v,scale){
+  v=String(v||"").trim();if(!v)return 0;
+  if(/[★⭐]/.test(v))return Math.min(5,(v.match(/[★⭐]/g)||[]).length+(/½/.test(v)?.5:0));
+  const m=v.replace(",",".").match(/(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+))?/);if(!m)return 0;
+  const n=+m[1],of=m[2]?+m[2]:scale;if(!of||!n)return 0;
+  return Math.max(0,Math.min(5,Math.round(n/of*5*2)/2));
+}
+const pad=n=>String(n).padStart(2,"0");
+function dateOf(v,order){
+  v=String(v||"").trim();if(!v)return "";
+  let m=v.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/),y,mo,d;
+  if(m){y=+m[1];mo=+m[2];d=+m[3]}
+  else if(m=v.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/)){y=+m[3];if(y<100)y+=y<70?2000:1900;[mo,d]=order==="dmy"?[+m[2],+m[1]]:[+m[1],+m[2]]}
+  else if(/[a-z]{3}/i.test(v)&&!isNaN(Date.parse(v))){const t=new Date(v);y=t.getFullYear();mo=t.getMonth()+1;d=t.getDate()}
+  else return "";
+  if(mo<1||mo>12||d<1||d>31||y<1900||y>2100)return "";
+  return y+"-"+pad(mo)+"-"+pad(d);
+}
+const colOf=k=>{const v=$("im_"+k)&&$("im_"+k).value;return v===""||v==null?-1:+v};
+function buildEntries(){
+  const ci={};for(const f of FIELDS)ci[f[0]]=colOf(f[0]);
+  const cell=(r,k)=>ci[k]>=0?String(r[ci[k]]??""):"";
+  let scale=$("iscale").value;
+  if(scale==="auto"){const mx=Math.max(0,...imp.rows.slice(0,2000).map(r=>parseFloat(cell(r,"r").replace(",","."))||0));scale=mx<=5?5:mx<=10?10:100}
+  let order=$("idmy").value;
+  if(order==="auto")order=imp.rows.some(r=>{const m=cell(r,"d").match(/^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/);return m&&+m[1]>12})?"dmy":"mdy";
+  const fixedType=$("itype").value,fixedSt=$("ist").value,now=Date.now();
+  return imp.rows.map((r,i)=>{
+    const t=cell(r,"t").trim();if(!t)return null;
+    const rt=ratingOf(cell(r,"r"),+scale),d=dateOf(cell(r,"d"),order);
+    const type=fixedType==="col"?(typeOf(cell(r,"type"))||"other"):fixedType;
+    let st=fixedSt==="col"?statusOf(cell(r,"st")):fixedSt;
+    if(!st)st=rt||d?"done":"want";
+    return clean({t,type,st,r:rt,d:st==="done"?d:"",c:cell(r,"c"),n:cell(r,"n"),at:now-i,up:now-i});
+  }).filter(Boolean);
+}
+function importPlan(){
+  const all=buildEntries(),have=new Set([...items.values()].map(x=>x.t.toLowerCase()+"|"+x.type)),seen=new Set(),add=[];let dup=0;
+  for(const x of all){const k=x.t.toLowerCase()+"|"+x.type,k2=k+"|"+x.d;
+    if(($("iskip").checked&&have.has(k))||seen.has(k2)){dup++;continue}seen.add(k2);add.push(x)}
+  return {add,dup};
+}
+function drawImport(){
+  const {add,dup}=importPlan();
+  $("iprev").innerHTML=add.slice(0,5).map(x=>`<div><b>${esc(x.t)}</b><br><small>${esc(label(x.type))} · ${ST[x.st]}${x.r?" · "+stars(x.r):""}${x.d?" · "+esc(x.d):""}${x.c?" · "+esc(x.c):""}${x.n?" · "+esc(x.n.slice(0,60)):""}</small></div>`).join("")||"<div>Nothing to import with these settings.</div>";
+  $("igo").textContent=add.length?"Import "+add.length+(add.length===1?" entry":" entries"):"Import";$("igo").disabled=!add.length;
+  $("ifound").textContent=imp.rows.length+" rows found"+(imp.name?" in "+imp.name:"")+(dup?" · "+dup+" already in your log or repeated, will be skipped":"")+".";
+}
+function showMapping(){
+  const opts=sel=>'<option value="">Not in file</option>'+imp.head.map((h,i)=>`<option value="${i}"${i===sel?" selected":""}>${esc(h)}</option>`).join("");
+  const used=new Set();
+  $("imap").innerHTML=FIELDS.map(([k,lab,re])=>{let sel=imp.head.findIndex((h,i)=>!used.has(i)&&re.test(norm(h)));if(k==="t"&&sel<0&&(imp.head.length===1||imp.guess))sel=0;if(sel>=0)used.add(sel);return `<label>${lab}<select id="im_${k}">${opts(sel)}</select></label>`}).join("");
+  const hasType=colOf("type")>=0,hasSt=colOf("st")>=0,hasRate=colOf("r")>=0||colOf("d")>=0;
+  const wl=/watch ?list|wish ?list|to ?watch|to ?read|backlog|want/i.test(imp.name||"");
+  $("itype").innerHTML=(hasType?'<option value="col">From the Type column</option>':"")+OFFER.map(t=>`<option value="${t[0]}"${t[0]==="film"?" selected":""}>All ${esc(t[1].toLowerCase())}s</option>`).join("").replace("All others","All other");
+  if(hasType)$("itype").value="col";
+  $("ist").innerHTML=(hasSt?'<option value="col">From the Status column</option>':"")+Object.entries(ST).map(([k,v])=>`<option value="${k}">${v}</option>`).join("");
+  $("ist").value=hasSt?"col":wl||!hasRate?"want":"done";
+  $("is1").classList.add("hide");$("is2").classList.remove("hide");drawImport();
+}
+function readImport(text,name){
+  $("ierr").classList.add("hide");
   try{
-    const j=JSON.parse(await f.text());const arr=Array.isArray(j.items)?j.items:[];const rows=[];
-    for(const r of arr.slice(0,5000)){const id=/^[\w-]{8,64}$/.test(r.id||"")?r.id:newId();const x=clean(r);if(x.t)rows.push({id,...x})}
-    await dbPutMany(rows);for(const r of rows){const{id,...x}=r;items.set(id,x)}
-    render();toast("Imported "+rows.length+" entries");
-  }catch(err){toast("That file isn't a valid backup")}
+    const t=toTable(text,name);
+    if(t.backup){restoreBackup(t.backup);return}
+    if(!t.rows.length)throw new Error("No rows found under the header.");
+    imp=t;showMapping();
+  }catch(e){$("ierr").textContent=e.message||"Couldn't read that.";$("ierr").classList.remove("hide")}
+}
+async function restoreBackup(arr){
+  const rows=[];
+  for(const r of arr.slice(0,MAXROWS)){const id=/^[\w-]{8,64}$/.test(r.id||"")?r.id:newId();const x=clean(r);if(x.t)rows.push({id,...x})}
+  try{await dbPutMany(rows)}catch(e){toast("Could not save on this device");return}
+  for(const r of rows){const{id,...x}=r;items.set(id,x)}
+  $("idlg").close();render();showBackup();toast("Restored "+rows.length+(rows.length===1?" entry":" entries")+" from backup");
+}
+$("imp").onclick=()=>{imp=null;$("ipaste").value="";$("ierr").classList.add("hide");$("is2").classList.add("hide");$("is1").classList.remove("hide");$("idlg").showModal()};
+$("ix").onclick=()=>$("idlg").close();
+$("iback").onclick=()=>{$("is2").classList.add("hide");$("is1").classList.remove("hide")};
+$("ifile").onchange=async e=>{
+  const f=e.target.files[0];e.target.value="";if(!f)return;
+  if(f.size>5e6){$("ierr").textContent="That file is over 5 MB.";$("ierr").classList.remove("hide");return}
+  readImport(await f.text(),f.name);
+};
+$("inext").onclick=()=>readImport($("ipaste").value,"");
+$("is2").addEventListener("change",e=>{if(e.target.id&&e.target.id.startsWith("im_"))showTypeStatusOptions();drawImport()});
+function showTypeStatusOptions(){
+  const t=$("itype").value,s=$("ist").value,hasType=colOf("type")>=0,hasSt=colOf("st")>=0;
+  const tOpts=(hasType?'<option value="col">From the Type column</option>':"")+OFFER.map(x=>`<option value="${x[0]}">All ${esc(x[1].toLowerCase())}s</option>`).join("").replace("All others","All other");
+  $("itype").innerHTML=tOpts;$("itype").value=[...$("itype").options].some(o=>o.value===t)?t:(hasType?"col":"film");
+  $("ist").innerHTML=(hasSt?'<option value="col">From the Status column</option>':"")+Object.entries(ST).map(([k,v])=>`<option value="${k}">${v}</option>`).join("");
+  $("ist").value=[...$("ist").options].some(o=>o.value===s)?s:(hasSt?"col":"done");
+}
+$("igo").onclick=async()=>{
+  const {add}=importPlan();if(!add.length)return;
+  const rows=add.map(x=>({id:newId(),...x}));
+  $("igo").disabled=true;
+  try{await dbPutMany(rows)}catch(e){toast("Could not save on this device");$("igo").disabled=false;return}
+  for(const r of rows){const{id,...x}=r;items.set(id,x)}
+  $("idlg").close();render();showBackup();
+  toast("Imported "+rows.length+(rows.length===1?" entry":" entries"),async()=>{
+    for(const r of rows)items.delete(r.id);render();
+    try{await tx("items","readwrite",s=>{for(const r of rows)s.delete(r.id)})}catch(e){}
+    showBackup();
+  });
 };
 
 (async()=>{
@@ -249,7 +406,7 @@ $("imp").onchange=async e=>{
 })();
 /* ---- updates: check whenever the app is opened or brought back, reload once a new version is ready ---- */
 let updateReady=false;
-function maybeReload(){if(updateReady&&!writing&&!$("dlg").open){updateReady=false;location.reload()}}
+function maybeReload(){if(updateReady&&!writing&&!$("dlg").open&&!$("idlg").open){updateReady=false;location.reload()}}
 if("serviceWorker" in navigator){
   let hadController=!!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!hadController){hadController=true;return}updateReady=true;maybeReload()});
@@ -259,6 +416,7 @@ if("serviceWorker" in navigator){
     addEventListener("pageshow",check);addEventListener("focus",check);
   }).catch(()=>{});
   $("dlg").addEventListener("close",()=>setTimeout(maybeReload,0));
+  $("idlg").addEventListener("close",()=>setTimeout(maybeReload,0));
 }
 render();
 }

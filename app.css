@@ -56,3 +56,10 @@ footer .btns{margin-top:8px}
 #sug b{font-weight:600;font-size:16px;overflow-wrap:anywhere}#sug small{font-size:13px;color:var(--mut);overflow-wrap:anywhere}
 #sug .mine small{color:var(--acc)}
 .src{margin:0;font-size:13px;font-weight:400;color:var(--mut)}
+.grid{display:grid;gap:12px}
+.map{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+h3{margin:4px 0 0;font-size:16px}
+.chk{display:flex;align-items:center;gap:10px;font-weight:400;min-height:44px}.chk input{width:22px;min-height:22px;height:22px}
+#iprev{font-size:14px;border:1px solid var(--line);border-radius:10px}
+#iprev div{padding:8px 12px;border-top:1px solid var(--line);overflow-wrap:anywhere}#iprev div:first-child{border-top:0}
+#iprev small{color:var(--mut)}
