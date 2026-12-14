@@ -76,3 +76,4 @@ legend{font-size:14px;font-weight:600;padding:0 4px}
 #sdlg form{padding:20px}
 #sdlg section{border-top:1px solid var(--line);padding-top:12px;gap:8px}
 #sdlg .src{font-size:14px}
+.row>.wide{flex:3 1 180px}.row>.num{flex:1 1 80px}

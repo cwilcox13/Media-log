@@ -25,7 +25,7 @@
     <div class="chips" id="types" role="group" aria-label="Filter by type"></div>
     <div class="row">
       <select id="fs" aria-label="Status"><option value="">Any status</option><option value="want">Want to</option><option value="doing">In progress</option><option value="done">Finished</option><option value="drop">Dropped</option></select>
-      <select id="so" aria-label="Sort"><option value="upd">Recently updated</option><option value="rate">Highest rated</option><option value="date">Finished date</option><option value="az">Title A–Z</option></select>
+      <select id="so" aria-label="Sort"><option value="upd">Recently updated</option><option value="rate">Highest rated</option><option value="date">Finished date</option><option value="az">Title A–Z</option><option value="series">Series order</option></select>
     </div>
   </div>
 </div></header>
@@ -47,6 +47,10 @@
   <div class="row">
     <label>Creator<input id="fc" maxlength="120" placeholder="Director, author, studio…" autocomplete="off"></label>
     <label>Finished on<input id="fd" type="date"></label>
+  </div>
+  <div class="row hide" id="serrow">
+    <label class="wide">Series<input id="fse" maxlength="150" autocomplete="off" placeholder="e.g. The Expanse"></label>
+    <label class="num">Number<input id="fsn" maxlength="12" inputmode="decimal" autocomplete="off" placeholder="1"></label>
   </div>
   <label>Notes<textarea id="fn" rows="3" maxlength="4000"></textarea></label>
   <div class="btns"><button class="btn del" id="fdel" type="button">Delete</button><button class="btn" id="fx" type="button">Cancel</button><button class="btn pri" type="submit">Save</button></div>

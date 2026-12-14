@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="18";
+const VERSION="19";
 const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["manga","Manga","MG"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -20,6 +20,8 @@ const clean=o=>({
   st:ST[o.st]?o.st:"want",
   s:toScore(o.s!=null&&o.s!==""?+o.s:(+o.r||0)*2),
   c:String(o.c||"").slice(0,120),
+  se:String(o.se||"").trim().slice(0,150),
+  sn:String(o.sn??"").trim().slice(0,12),
   d:/^\d{4}-\d{2}-\d{2}$/.test(o.d||"")?o.d:"",
   n:String(o.n||"").slice(0,4000),
   at:+o.at||Date.now(),
@@ -71,12 +73,12 @@ function showMore(){shown+=PAGE;render()}
 function resetRender(){shown=PAGE;render()}
 function render(){
   const q=$("q").value.trim().toLowerCase(),fs=$("fs").value,so=$("so").value;
-  const a=[...items.entries()].filter(([,x])=>(!ftype||x.type===ftype)&&(!fs||x.st===fs)&&(!q||(x.t+" "+x.c+" "+x.n).toLowerCase().includes(q)));
-  const cmp={upd:(a,b)=>b[1].up-a[1].up,rate:(a,b)=>b[1].s-a[1].s||b[1].up-a[1].up,date:(a,b)=>(b[1].d||"").localeCompare(a[1].d||""),az:(a,b)=>a[1].t.localeCompare(b[1].t)}[so];
+  const a=[...items.entries()].filter(([,x])=>(!ftype||x.type===ftype)&&(!fs||x.st===fs)&&(!q||(x.t+" "+x.c+" "+x.se+" "+x.n).toLowerCase().includes(q)));
+  const cmp={upd:(a,b)=>b[1].up-a[1].up,rate:(a,b)=>b[1].s-a[1].s||b[1].up-a[1].up,date:(a,b)=>(b[1].d||"").localeCompare(a[1].d||""),series:(a,b)=>(!a[1].se)-(!b[1].se)||a[1].se.localeCompare(b[1].se)||(parseFloat(a[1].sn)||0)-(parseFloat(b[1].sn)||0)||a[1].t.localeCompare(b[1].t),az:(a,b)=>a[1].t.localeCompare(b[1].t)}[so];
   a.sort(cmp);
   $("list").innerHTML=a.slice(0,shown).map(([id,x])=>{const T=TYPES.find(t=>t[0]===x.type);return `<div class="item" data-id="${esc(id)}" tabindex="0" role="button">
     <div class="tag" aria-hidden="true">${T[2]}</div><h2>${esc(x.t)}</h2>
-    <div class="meta">${esc(T[1])} · ${ST[x.st]}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""} ${x.s?`<span class="score" aria-label="Rated ${score(x.s)} out of 10">${score(x.s)}</span>`:""}</div>
+    <div class="meta">${esc(T[1])}${x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):""} · ${ST[x.st]}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""} ${x.s?`<span class="score" aria-label="Rated ${score(x.s)} out of 10">${score(x.s)}</span>`:""}</div>
     ${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
   if(moreObs){moreObs.disconnect();if($("more"))moreObs.observe($("more"))}
   const all=[...items.values()],rated=all.filter(x=>x.s),yr=String(new Date().getFullYear());
@@ -91,8 +93,8 @@ function openForm(id){
   const last=[...items.values()].filter(v=>OFFER.some(o=>o[0]===v.type)).sort((a,b)=>b.up-a.up)[0];
   const x=id?items.get(id):clean({type:last?last.type:"film",st:"done",d:today()});
   $("dt").textContent=id?"Edit entry":"Add entry";typeSetByHand=false;
-  $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fd").value=x.d;$("fn").value=x.n;rating=x.s;drawRate();
-  $("fdel").classList.toggle("hide",!id);$("dlg").showModal();
+  $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fsn").value=x.sn;$("fd").value=x.d;$("fn").value=x.n;rating=x.s;drawRate();
+  $("fdel").classList.toggle("hide",!id);syncSeries();$("dlg").showModal();
 }
 $("add").onclick=()=>openForm(null);
 $("list").onclick=e=>{if(e.target.id==="more"){showMore();return}const it=e.target.closest(".item");if(it)openForm(it.dataset.id)};
@@ -109,7 +111,7 @@ async function put(id,x){try{await dbPut(id,x)}catch(e){toast("Could not save on
 $("f").onsubmit=async e=>{
   e.preventDefault();
   const old=edit?items.get(edit):null;
-  const x=clean({t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,c:$("fc").value,d:$("fd").value,n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
+  const x=clean({t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,c:$("fc").value,se:$("fy").value==="book"?$("fse").value:"",sn:$("fy").value==="book"?$("fsn").value:"",d:$("fd").value,n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
   if(!x.t)return;
   const id=edit||newId();
   $("dlg").close();items.set(id,x);render();await put(id,x);showBackup();
@@ -139,7 +141,8 @@ const NOT=/\b(director|actor|actress|producer|critic|writer|novelist|author|poet
 /* the part of a description that says what the thing is: before "by", "of", "in", "that"… and without (dates) */
 const headOf=d=>d.replace(/\([^)]*\)/g," ").split(/\b(by|developed|published|directed|created|written|produced|hosted|designed|edited|illustrated|translated|narrated|released|from|based|starring|of|in|on|for|that|which|where|about|with|played|used|featuring|set)\b|[,;:–—]/i)[0].replace(/\s+/g," ").trim();
 const cache=new Map();let typeSetByHand=false;
-$("fy").addEventListener("change",()=>{typeSetByHand=true});
+$("fy").addEventListener("change",()=>{typeSetByHand=true;syncSeries()});
+function syncSeries(){$("serrow").classList.toggle("hide",$("fy").value!=="book")}
 let sugCtl=null,sugTimer=0,sugList=[],sugIdx=-1;
 const cut=(v,n)=>String(v||"").slice(0,n);
 /* which offered type a Wikipedia description belongs to, or null */
@@ -178,7 +181,7 @@ function drawSug(online,src){
   const seen=new Set(mine.map(x=>x.t.toLowerCase()));
   const web=(online||[]).filter(x=>{if(!x.t||seen.has(x.t.toLowerCase()))return false;const k=x.t.toLowerCase()+"|"+x.m;if(seen.has(k))return false;seen.add(k);return true}).slice(0,6);
   const exact=web.find(x=>x.t.toLowerCase()===q);
-  if(exact&&!edit&&!typeSetByHand&&[...$("fy").options].some(o=>o.value===exact.type))$("fy").value=exact.type;
+  if(exact&&!edit&&!typeSetByHand&&[...$("fy").options].some(o=>o.value===exact.type)){$("fy").value=exact.type;syncSeries()}
   sugList=mine.concat(web);sugIdx=-1;
   if(!sugList.length){hideSug();return}
   $("sug").innerHTML=sugList.map((x,i)=>`<li role="option" id="sug${i}" data-i="${i}" aria-selected="false"${x.id?' class="mine"':""}><b>${esc(x.t)}</b>${x.m?`<small>${esc(x.m)}</small>`:""}</li>`).join("");
@@ -203,7 +206,7 @@ function lookup(){
 function pick(i){
   const x=sugList[i];if(!x)return;
   if(x.id){$("dlg").close();openForm(x.id);return}
-  $("ft").value=x.t;if(x.type&&[...$("fy").options].some(o=>o.value===x.type))$("fy").value=x.type;if(x.c&&!$("fc").value.trim())$("fc").value=x.c;
+  $("ft").value=x.t;if(x.type&&[...$("fy").options].some(o=>o.value===x.type)){$("fy").value=x.type;syncSeries()}if(x.c&&!$("fc").value.trim())$("fc").value=x.c;
   hideSug();$("ft").focus();
 }
 $("ft").addEventListener("input",lookup);
@@ -253,7 +256,9 @@ function parseDelimited(text){
 /* [field, label, exact header names, looser fallback]; a public score (IMDb, TMDB, average…) is never taken as your rating */
 const PUBLIC=/\b(imdb|tmdb|tvdb|trakt|metacritic|metascore|rotten|tomatometer|letterboxd|goodreads|average|avg|community|critic|critics|public|global|audience|popularity|votes?)\b/;
 const FIELDS=[
-  ["t","Title",/^(title|name|film|movie|show|book|game|podcast|film title|movie title|show title|book title|game title|original title|series|series title|item|item name)$/,/\b(title|name)$/],
+  ["t","Title",[/^(title|item title|original title)$/,/^(book title|film title|movie title|game title|manga title|name|item name|item|film|movie|book|game|manga)$/],/^(?!.*\b(series|show|collection|author|director|publisher|studio|developer|file)\b).*\b(title|name)$/],
+  ["se","Series",[/^(series|book series|series name|series title|saga|sequence)$/],/^(?!.*\b(tv|show|number|no|index|#)\b).*\bseries\b/],
+  ["sn","Series number",[/^(series number|series no|series #|series index|series position|number in series|book number|book no|book #|volume|vol|volume number|#|no|position)$/],/\b(series (number|no|index|position)|volume)\b/],
   ["r","Rating",/^(rating|my rating|your rating|user rating|personal rating|score|my score|your score|user score|stars|my stars|rated|rating \(?out of \d+\)?)$/,/\b(rating|score|stars)\b/],
   ["d","Date finished",[/^(date completed|completed|completed (on|at|date)|date finished|finished|finished (on|at|date)|end date|date ended)$/,/^(date watched|watched|watched (on|at|date)|last watched|date seen|seen|seen on|date read|read|read on|date played|played|played on|logged|logged (date|on)|date)$/,/^(date rated|rated on|rated at)$/],/\b(completed|finished|watched|seen|logged|ended)\b|^date (read|played)$/],
   ["n","Notes",/^(notes?|review|reviews?|comments?|thoughts|my notes|my review|personal notes|description)$/,/\b(notes?|review|comments?)$/],
@@ -390,14 +395,21 @@ function buildEntries(){
   let skipped=0;const left={};
   const list=imp.rows.map((r,i)=>{
     /* individual episodes and seasons are not separate entries */
-    if(/\b(episode|season)s?\b/i.test(cell(r,"type"))||(raw(r,epCol)&&raw(r,showCol))){skipped++;return null}
-    const t=cell(r,"t").trim()||raw(r,showCol);if(!t)return null;
+    const rowType=typeOf(cell(r,"type"));
+    const bookish=fixedType==="col"?rowType==="book":fixedType==="book";
+    if(/\b(episode|season)s?\b/i.test(cell(r,"type"))||(!bookish&&raw(r,epCol)&&raw(r,showCol))){skipped++;return null}
+    let t=cell(r,"t").trim()||(bookish?"":raw(r,showCol));if(!t)return null;
+    let se=cell(r,"se").trim(),sn=cell(r,"sn").trim();
+    if(bookish&&!se&&raw(r,showCol)&&raw(r,showCol)!==t){se=raw(r,showCol);if(!sn)sn=raw(r,epCol)}
+    /* Goodreads-style "Leviathan Wakes (The Expanse, #1)" */
+    const gm=bookish&&t.match(/^(.+?)\s*\(([^()]+?),?\s*#\s*(\d+(?:\.\d+)?)\)\s*$/);
+    if(gm){t=gm[1];if(!se)se=gm[2].trim();if(!sn)sn=gm[3]}
     const rt=ratingOf(cell(r,"r"),+scale),d=dateOf(cell(r,"d"),order)||dateOf(raw(r,ratedCol),order);
     const type=fixedType==="col"?(typeOf(cell(r,"type"))||"other"):fixedType;
     if(fixedType==="col"&&(!incl.has(type)||!OFFER.some(o=>o[0]===type))){left[type]=(left[type]||0)+1;return null}
     let st=fixedSt==="col"?statusOf(cell(r,"st")):fixedSt;
     if(!st)st=rt||d?"done":"want";
-    return clean({t,type,st,s:rt,d:st==="done"?d:"",c:cell(r,"c"),n:cell(r,"n"),at:now-i,up:now-i});
+    return clean({t,type,st,s:rt,d:st==="done"?d:"",c:cell(r,"c"),n:cell(r,"n"),se:type==="book"?se:"",sn:type==="book"?sn.replace(/^#/,""):"",at:now-i,up:now-i});
   }).filter(Boolean);
   return {list,skipped,left};
 }
@@ -423,12 +435,12 @@ function drawImport(){
     $("iincl").innerHTML=OFFER.filter(t=>n[t[0]]).map(t=>`<label class="chk"><input type="checkbox" data-t="${t[0]}"${incl.has(t[0])?" checked":""}> ${esc(plural(t[1]))} (${n[t[0]]})</label>`).join("");
   }
   const leftN=Object.values(left||{}).reduce((a,b)=>a+b,0);
-  $("iprev").innerHTML=add.slice(0,5).map(x=>`<div><b>${esc(x.t)}</b><br><small>${esc(label(x.type))} · ${ST[x.st]}${x.s?" · "+score(x.s)+"/10":""}${x.d?" · "+esc(x.d):""}${x.c?" · "+esc(x.c):""}${x.n?" · "+esc(x.n.slice(0,60)):""}</small></div>`).join("")||"<div>Nothing to import with these settings.</div>";
+  $("iprev").innerHTML=add.slice(0,5).map(x=>`<div><b>${esc(x.t)}</b><br><small>${esc(label(x.type))}${x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):""} · ${ST[x.st]}${x.s?" · "+score(x.s)+"/10":""}${x.d?" · "+esc(x.d):""}${x.c?" · "+esc(x.c):""}${x.n?" · "+esc(x.n.slice(0,60)):""}</small></div>`).join("")||"<div>Nothing to import with these settings.</div>";
   const ups=[...upd].slice(0,5).map(([id,u])=>{const x=items.get(id);return `<div><b>${esc(x.t)}</b><br><small>Rating ${x.s?score(x.s):"none"} → ${score(u.s)}</small></div>`}).join("");
   if(ups)$("iprev").innerHTML=(add.length?$("iprev").innerHTML:"")+ups;
   const parts=[];if(add.length)parts.push("Import "+add.length+(add.length===1?" entry":" entries"));if(upd.size)parts.push((parts.length?"update ":"Update ")+upd.size+(upd.size===1?" rating":" ratings"));
   $("igo").textContent=parts.join(" · ")||"Import";$("igo").disabled=!parts.length;
-  $("ifound").textContent=imp.rows.length+(imp.rows.length===1?" row":" rows")+" found"+(imp.name?" in "+imp.name:"")+(dup?" · "+dup+" already in your log or repeated, will be skipped":"")+(skipped?" · "+skipped+" episode or season rows left out":"")+(leftN?" · "+leftN+" in unticked or removed categories, left out":"")+(upd.size?" · "+upd.size+(upd.size===1?" rating":" ratings")+" will be updated":"")+".";
+  $("ifound").textContent=imp.rows.length+(imp.rows.length===1?" row":" rows")+" found"+(imp.name?" in "+imp.name:"")+(dup?" · "+dup+" already in your log or repeated, will be skipped":"")+(skipped?" · "+skipped+(skipped===1?" episode or season row":" episode or season rows")+" left out":"")+(leftN?" · "+leftN+" in unticked or removed categories, left out":"")+(upd.size?" · "+upd.size+(upd.size===1?" rating":" ratings")+" will be updated":"")+".";
 }
 function showMapping(){
   const opts=sel=>'<option value="">Not in file</option>'+imp.head.map((h,i)=>`<option value="${i}"${i===sel?" selected":""}>${esc(h)}</option>`).join("");
