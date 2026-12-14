@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="23";
+const VERSION="24";
 const TYPES=[["film","Movie","MOV"],["show","TV show","TV"],["book","Book","BK"],["manga","Manga","MG"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -129,6 +129,8 @@ function tvBits(id,x){
 let eid=null,openS=new Set();
 function openEps(id){eid=id;const p=progress(items.get(id));openS=new Set([p.next?p.next[0]:p.ss.length?p.ss[p.ss.length-1][0]:1]);drawEps();$("edlg").showModal()}
 function drawEps(){
+  /* let a half-edited box finish its own change before it is redrawn */
+  const fa=document.activeElement;if(fa&&$("eseas").contains(fa))fa.blur();
   const x=items.get(eid);if(!x){$("edlg").close();return}
   const p=progress(x),last=p.ss[p.ss.length-1];
   $("et").textContent=x.t;
@@ -353,7 +355,7 @@ function sofaTable(lists,name){
       const a=parseInt(se.number,10),n=parseInt(e&&e.number,10);if(!(a>=0&&n>0)||(e.plays!=null&&!(+e.plays>0)))continue;
       const d=day(e.watchedAt||e.addedDate);w[a+"x"+n]=d;if(d>last)last=d}
     const listed=/watch ?list|want|plan|queue|later/i.test(key+" "+(name||""));
-    const st=typeof o.status==="string"&&o.status?o.status:listed?"want":tv?(Object.keys(w).length?"watching":"want"):"completed";
+    const st=typeof o.status==="string"&&o.status?o.status:listed?"want":tv?(Object.keys(w).length?"watching":"want"):(+o.plays>0||day(o.watchedAt)||!o.listedAt?"completed":"want");
     rows.push([tv?"TV Show":"Movie",String(o.title).trim(),st,tv?last:day(o.watchedAt),String(o.imdb||"")]);eps.push(tv?w:null);
   }
   if(!rows.length)throw new Error("Couldn't find any shows or movies in that file.");
