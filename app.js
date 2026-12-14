@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="28";
+const VERSION="29";
 const TYPES=[["film","Movie","MOV"],["show","TV show","TV"],["book","Book","BK"],["manga","Manga","MG"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -95,10 +95,12 @@ function render(){
   const a=[...items.entries()].filter(([,x])=>(!ftype||x.type===ftype)&&(!fs||x.st===fs)&&(!q||(x.t+" "+x.c+" "+x.se+" "+x.n).toLowerCase().includes(q)));
   const cmp={upd:(a,b)=>b[1].up-a[1].up,rate:(a,b)=>b[1].s-a[1].s||b[1].up-a[1].up,date:(a,b)=>(b[1].d||"").localeCompare(a[1].d||""),series:(a,b)=>(!a[1].se)-(!b[1].se)||a[1].se.localeCompare(b[1].se)||(parseFloat(a[1].sn)||0)-(parseFloat(b[1].sn)||0)||a[1].t.localeCompare(b[1].t),az:(a,b)=>a[1].t.localeCompare(b[1].t)}[so];
   a.sort(cmp);
+  const keep=new Map();for(const im of $("list").querySelectorAll(".tag img"))keep.set(im.getAttribute("src"),im);
   $("list").innerHTML=a.slice(0,shown).map(([id,x])=>{const T=TYPES.find(t=>t[0]===x.type),tv=tvBits(id,x);return `<div class="item" data-id="${esc(id)}" tabindex="0" role="button">
-    ${posterOf(id,x)?`<div class="tag poster" aria-hidden="true"><img src="${esc(posterOf(id,x))}" alt="" loading="lazy" decoding="async"></div>`:`<div class="tag" aria-hidden="true">${T[2]}</div>`}<h2>${esc(x.t)}</h2>
+    ${posterOf(id,x)?`<div class="tag poster" aria-hidden="true"><img src="${esc(posterOf(id,x))}" alt=""></div>`:`<div class="tag" aria-hidden="true">${T[2]}</div>`}<h2>${esc(x.t)}</h2>
     <div class="meta">${esc(T[1])}${x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):""} · ${ST[x.st]}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""}${tv[0]} ${x.s?`<span class="score" aria-label="Rated ${score(x.s)} out of 10">${score(x.s)}</span>`:""}</div>
     ${tv[1]}${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
+  for(const im of $("list").querySelectorAll(".tag img")){const o=keep.get(im.getAttribute("src"));if(o&&o!==im){keep.delete(im.getAttribute("src"));im.replaceWith(o)}}
   if(moreObs){moreObs.disconnect();if($("more"))moreObs.observe($("more"))}
   const all=[...items.values()],rated=all.filter(x=>x.s),yr=String(new Date().getFullYear());
   $("stats").innerHTML=[[all.length,"Entries"],[all.filter(x=>x.st==="done"&&x.d.startsWith(yr)).length,"Finished in "+yr],[rated.length?score(rated.reduce((n,x)=>n+x.s,0)/rated.length):"–","Average rating"],[all.filter(x=>x.st==="want").length,"On the list"]].map(s=>`<div><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
@@ -240,13 +242,19 @@ async function fetchPoster(id){
     /* the image host didn't allow saving a copy: show it straight from there instead */
     await patchItem(id,{pi:{u:url,b:0,at:Date.now()}});
   }
-  render();if(eid===id&&$("edlg").open)drawEps();
+  paintPoster(id);if(eid===id&&$("edlg").open)drawEps();
+}
+function paintPoster(id){
+  const row=[...$("list").children].find(e=>e.dataset&&e.dataset.id===id),x=items.get(id);if(!row||!x)return;
+  const src=posterOf(id,x),tag=row.querySelector(".tag");if(!src||!tag)return;
+  const im=new Image();im.alt="";im.onload=()=>{const t=document.createElement("div");t.className="tag poster";t.setAttribute("aria-hidden","true");t.appendChild(im);if(tag.isConnected)tag.replaceWith(t)};im.src=src;
 }
 const pQ=[];let pBusy=false;
 function queuePosters(ids,front){for(const id of ids){const i=pQ.indexOf(id);if(i>=0)pQ.splice(i,1);front?pQ.unshift(id):pQ.push(id)}if(!pBusy)runPosters()}
 async function runPosters(){
   pBusy=true;
-  while(pQ.length){if(!navigator.onLine)break;const id=pQ[0];try{await fetchPoster(id);pQ.shift()}catch(e){break}if($("sdlg").open)showPosterStats();await sleep(400)}
+  const worker=async()=>{while(pQ.length&&navigator.onLine){const id=pQ.shift();try{await fetchPoster(id)}catch(e){pQ.unshift(id);return}if($("sdlg").open)showPosterStats();await sleep(150)}};
+  await Promise.all([worker(),worker(),worker()]);
   pBusy=false;if($("sdlg").open)showPosterStats();setTimeout(maybeReload,0);
 }
 function queueAllPosters(){queuePosters([...items].filter(([id,x])=>wantPoster(id,x)).sort((a,b)=>b[1].up-a[1].up).map(([id])=>id))}
