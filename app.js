@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="15";
+const VERSION="16";
 const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…"],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -401,10 +401,18 @@ function importPlan(){
   const {list:all,skipped,left}=buildEntries(),have=new Set([...items.values()].map(x=>x.t.toLowerCase()+"|"+x.type)),seen=new Set(),add=[];let dup=0;
   for(const x of all){const k=x.t.toLowerCase()+"|"+x.type,k2=k+"|"+x.d;
     if(($("iskip").checked&&have.has(k))||seen.has(k2)){dup++;continue}seen.add(k2);add.push(x)}
-  return {add,dup,skipped,left};
+  /* optionally bring in the file's rating for titles already in the log (same title and type);
+     if the file lists a title more than once, its latest-dated rating wins */
+  const upd=new Map();
+  if($("iupd").checked){
+    const idx=new Map();for(const [id,x] of items){const k=x.t.toLowerCase()+"|"+x.type;if(!idx.has(k))idx.set(k,[]);idx.get(k).push(id)}
+    for(const x of all){if(!x.s)continue;for(const id of idx.get(x.t.toLowerCase()+"|"+x.type)||[]){const p=upd.get(id);if(!p||(x.d||"")>=(p.d||""))upd.set(id,{s:x.s,d:x.d})}}
+    for(const [id,u] of upd)if(items.get(id).s===u.s)upd.delete(id);
+  }
+  return {add,dup,skipped,left,upd};
 }
 function drawImport(){
-  const {add,dup,skipped,left}=importPlan();
+  const {add,dup,skipped,left,upd}=importPlan();
   const byCol=$("itype").value==="col";$("iinc").classList.toggle("hide",!byCol);
   if(byCol){
     const ci=colOf("type"),n={};for(const r of imp.rows){const v=ci>=0?String(r[ci]??""):"";if(/\b(episode|season)s?\b/i.test(v))continue;const t=typeOf(v)||"other";n[t]=(n[t]||0)+1}
@@ -412,8 +420,11 @@ function drawImport(){
   }
   const leftN=Object.values(left||{}).reduce((a,b)=>a+b,0);
   $("iprev").innerHTML=add.slice(0,5).map(x=>`<div><b>${esc(x.t)}</b><br><small>${esc(label(x.type))} · ${ST[x.st]}${x.s?" · "+score(x.s)+"/10":""}${x.d?" · "+esc(x.d):""}${x.c?" · "+esc(x.c):""}${x.n?" · "+esc(x.n.slice(0,60)):""}</small></div>`).join("")||"<div>Nothing to import with these settings.</div>";
-  $("igo").textContent=add.length?"Import "+add.length+(add.length===1?" entry":" entries"):"Import";$("igo").disabled=!add.length;
-  $("ifound").textContent=imp.rows.length+(imp.rows.length===1?" row":" rows")+" found"+(imp.name?" in "+imp.name:"")+(dup?" · "+dup+" already in your log or repeated, will be skipped":"")+(skipped?" · "+skipped+" episode or season rows left out":"")+(leftN?" · "+leftN+" in unticked or removed categories, left out":"")+".";
+  const ups=[...upd].slice(0,5).map(([id,u])=>{const x=items.get(id);return `<div><b>${esc(x.t)}</b><br><small>Rating ${x.s?score(x.s):"none"} → ${score(u.s)}</small></div>`}).join("");
+  if(ups)$("iprev").innerHTML=(add.length?$("iprev").innerHTML:"")+ups;
+  const parts=[];if(add.length)parts.push("Import "+add.length+(add.length===1?" entry":" entries"));if(upd.size)parts.push((parts.length?"update ":"Update ")+upd.size+(upd.size===1?" rating":" ratings"));
+  $("igo").textContent=parts.join(" · ")||"Import";$("igo").disabled=!parts.length;
+  $("ifound").textContent=imp.rows.length+(imp.rows.length===1?" row":" rows")+" found"+(imp.name?" in "+imp.name:"")+(dup?" · "+dup+" already in your log or repeated, will be skipped":"")+(skipped?" · "+skipped+" episode or season rows left out":"")+(leftN?" · "+leftN+" in unticked or removed categories, left out":"")+(upd.size?" · "+upd.size+(upd.size===1?" rating":" ratings")+" will be updated":"")+".";
 }
 function showMapping(){
   const opts=sel=>'<option value="">Not in file</option>'+imp.head.map((h,i)=>`<option value="${i}"${i===sel?" selected":""}>${esc(h)}</option>`).join("");
@@ -452,7 +463,7 @@ async function restoreBackup(arr){
   for(const r of rows){const{id,...x}=r;items.set(id,x)}
   $("idlg").close();render();showBackup();toast("Restored "+rows.length+(rows.length===1?" entry":" entries")+" from backup");
 }
-$("imp").onclick=()=>{imp=null;$("ipaste").value="";$("ierr").classList.add("hide");$("is2").classList.add("hide");$("is1").classList.remove("hide");$("idlg").showModal()};
+$("imp").onclick=()=>{imp=null;$("iupd").checked=false;$("ipaste").value="";$("ierr").classList.add("hide");$("is2").classList.add("hide");$("is1").classList.remove("hide");$("idlg").showModal()};
 $("ix").onclick=()=>$("idlg").close();
 $("iback").onclick=()=>{$("is2").classList.add("hide");$("is1").classList.remove("hide")};
 $("ifile").onchange=async e=>{
@@ -479,15 +490,18 @@ function showTypeStatusOptions(){
   $("ist").value=[...$("ist").options].some(o=>o.value===s)?s:(hasSt?"col":"done");
 }
 $("igo").onclick=async()=>{
-  const {add}=importPlan();if(!add.length)return;
-  const rows=add.map(x=>({id:newId(),...x}));
+  const {add,upd}=importPlan();if(!add.length&&!upd.size)return;
+  const rows=add.map(x=>({id:newId(),...x})),now=Date.now();
+  const before=[...upd.keys()].map(id=>({id,...items.get(id)}));
+  const changed=[...upd].map(([id,u])=>({id,...items.get(id),s:u.s,up:now}));
   $("igo").disabled=true;
-  try{await dbPutMany(rows)}catch(e){toast("Could not save on this device");$("igo").disabled=false;return}
-  for(const r of rows){const{id,...x}=r;items.set(id,x)}
+  try{await dbPutMany(rows.concat(changed))}catch(e){toast("Could not save on this device");$("igo").disabled=false;return}
+  for(const r of rows.concat(changed)){const{id,...x}=r;items.set(id,x)}
   $("idlg").close();render();showBackup();
-  toast("Imported "+rows.length+(rows.length===1?" entry":" entries"),async()=>{
-    for(const r of rows)items.delete(r.id);render();
-    try{await tx("items","readwrite",s=>{for(const r of rows)s.delete(r.id)})}catch(e){}
+  const msg=[];if(rows.length)msg.push("Imported "+rows.length+(rows.length===1?" entry":" entries"));if(changed.length)msg.push((msg.length?"updated ":"Updated ")+changed.length+(changed.length===1?" rating":" ratings"));
+  toast(msg.join(", "),async()=>{
+    for(const r of rows)items.delete(r.id);for(const r of before){const{id,...x}=r;items.set(id,x)}render();
+    try{await tx("items","readwrite",s=>{for(const r of rows)s.delete(r.id);for(const r of before)s.put(r)})}catch(e){}
     showBackup();
   });
 };
