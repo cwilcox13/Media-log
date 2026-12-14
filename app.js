@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="37";
+const VERSION="38";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -40,6 +40,7 @@ const clean=o=>({
   d:/^\d{4}-\d{2}-\d{2}$/.test(o.d||"")?o.d:"",
   n:String(o.n||"").slice(0,4000),
   w:cleanW(o.w),sl:cleanSl(o.sl),
+  rd:/^\d{4}(-\d{2}-\d{2})?$/.test(o.rd||"")?o.rd:"",ry:+o.ry>0?+o.ry:0, /* release date or year; when it was last looked for */
   im:/^tt\d{5,10}$/.test(o.im||"")?o.im:"",
   tv:cleanTv(o.tv),
   pi:cleanPi(o.pi),
@@ -105,6 +106,7 @@ function showMore(){shown+=PAGE;render()}
 const emptyTxt=()=>(ftype==="old"?"No older entries":"No "+plural(label(ftype)).toLowerCase().replace(/^tv/,"TV"))+" "+{now:"on your list.",doing:"in progress.",done:"finished yet."}[tab];
 function resetRender(){shown=PAGE;render()}
 function render(){
+  sortOpts();
   const q=$("q").value.trim().toLowerCase(),fs=$("fs").value,so=$("so").value;
   drawChips(!!q);
   /* a search looks through every category */
@@ -112,7 +114,8 @@ function render(){
   const n={now:0,doing:0,done:0};for(const [,x] of hits)n[tabOf(x)]++;
   $("cnow").textContent=n.now;$("cdoing").textContent=n.doing;$("cdone").textContent=n.done;
   const a=hits.filter(([,x])=>tabOf(x)===tab&&(!fs||x.st===fs));
-  const cmp={upd:(a,b)=>b[1].up-a[1].up,rate:(a,b)=>b[1].s-a[1].s||b[1].up-a[1].up,date:(a,b)=>(b[1].d||"").localeCompare(a[1].d||""),series:(a,b)=>(!a[1].se)-(!b[1].se)||a[1].se.localeCompare(b[1].se)||(parseFloat(a[1].sn)||0)-(parseFloat(b[1].sn)||0)||a[1].t.localeCompare(b[1].t),az:(a,b)=>a[1].t.localeCompare(b[1].t)}[so];
+  const rel=x=>x.rd||(x.type==="show"&&x.tv&&x.tv.pr)||"";
+  const cmp={relnew:(a,b)=>(!rel(a[1]))-(!rel(b[1]))||rel(b[1]).localeCompare(rel(a[1])),relold:(a,b)=>(!rel(a[1]))-(!rel(b[1]))||rel(a[1]).localeCompare(rel(b[1])),upd:(a,b)=>b[1].up-a[1].up,rate:(a,b)=>b[1].s-a[1].s||b[1].up-a[1].up,date:(a,b)=>(b[1].d||"").localeCompare(a[1].d||""),series:(a,b)=>(!a[1].se)-(!b[1].se)||a[1].se.localeCompare(b[1].se)||(parseFloat(a[1].sn)||0)-(parseFloat(b[1].sn)||0)||a[1].t.localeCompare(b[1].t),az:(a,b)=>a[1].t.localeCompare(b[1].t)}[so];
   /* in Up next, things in progress come before things you want to get to */
   const grouped=false;
   a.sort(grouped?(p,r)=>(p[1].st!=="doing")-(r[1].st!=="doing")||cmp(p,r):cmp);
@@ -120,7 +123,7 @@ function render(){
   const keep=new Map();for(const im of $("list").querySelectorAll(".tag img"))keep.set(im.getAttribute("src"),im);
   $("list").innerHTML=a.slice(0,shown).map(([id,x])=>{const T=TYPES.find(t=>t[0]===x.type),tv=tvBits(id,x);return `${head(x)}<div class="item" data-id="${esc(id)}" tabindex="0" role="button">
     ${posterOf(id,x)?`<div class="tag poster" aria-hidden="true"><img src="${esc(posterOf(id,x))}" alt=""></div>`:`<div class="tag" aria-hidden="true">${T[2]}</div>`}<h2>${esc(x.t)}</h2>
-    <div class="meta">${esc(T[1])}${x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):""} · ${ST[x.st]}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""}${tv[0]}${x.st==="done"&&!x.s?`<button class="nx" type="button" data-rate="${esc(id)}">Rate</button>`:""} ${x.s?`<span class="score" aria-label="Rated ${score(x.s)} out of 10">${score(x.s)}</span>`:""}</div>
+    <div class="meta">${esc(T[1])}${rel(x)?" · "+esc(rel(x).slice(0,4)):""}${x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):""} · ${ST[x.st]}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""}${tv[0]}${x.st==="done"&&!x.s?`<button class="nx" type="button" data-rate="${esc(id)}">Rate</button>`:""} ${x.s?`<span class="score" aria-label="Rated ${score(x.s)} out of 10">${score(x.s)}</span>`:""}</div>
     ${tv[1]}${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
   for(const im of $("list").querySelectorAll(".tag img")){const o=keep.get(im.getAttribute("src"));if(o&&o!==im){keep.delete(im.getAttribute("src"));im.replaceWith(o)}}
   if(moreObs){moreObs.disconnect();if($("more"))moreObs.observe($("more"))}
@@ -134,12 +137,19 @@ function render(){
     $("msg").classList.toggle("hide",!!a.length)}
 }
 $("q").oninput=resetRender;$("fs").onchange=resetRender;
+/* sort choices that make sense here: no ratings in Up next, finish dates only in Finished, series only for books and games */
+const SORTS=[["upd","Recently updated"],["relnew","Release date, newest"],["relold","Release date, oldest"],["rate","Highest rated"],["date","Finished date"],["az","Title A–Z"],["series","Series order"]];
+let sortSig="";
+function sortOpts(){const searching=!!$("q").value.trim(),sig=tab+"|"+ftype+"|"+searching+"|"+sorts[tab];if(sig===sortSig)return;sortSig=sig;
+  const ok=k=>k==="rate"?tab!=="now":k==="date"?tab==="done":k==="series"?!searching&&!!SERIES[ftype]:true;
+  $("so").innerHTML=SORTS.filter(s=>ok(s[0])).map(s=>`<option value="${s[0]}">${s[1]}</option>`).join("");
+  $("so").value=ok(sorts[tab])?sorts[tab]:"upd";if(!$("so").value)$("so").value="upd"}
 $("so").onchange=()=>{sorts[tab]=$("so").value;try{localStorage.setItem("sorts",JSON.stringify(sorts))}catch(e){}resetRender()};
 function setTab(t){tab=t;try{localStorage.setItem("tab",t)}catch(e){}
   $("fs").classList.toggle("hide",TABS[t].length<2);
   for(const b of $("tnow").parentNode.children){const on=b.dataset.tab===t;b.setAttribute("aria-selected",on);b.tabIndex=on?0:-1}
   $("fs").innerHTML='<option value="">'+"Any status"+"</option>"+TABS[t].map(s=>`<option value="${s}">${ST[s]}</option>`).join("");
-  $("so").value=sorts[t]||"upd";if(!$("so").value)$("so").value="upd";window.scrollTo({top:0});resetRender()}
+  window.scrollTo({top:0});resetRender()}
 $("tnow").parentNode.onclick=e=>{const b=e.target.closest("[data-tab]");if(b&&b.dataset.tab!==tab)setTab(b.dataset.tab)};
 $("tnow").parentNode.onkeydown=e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();const i=TORDER.indexOf(tab)+(e.key==="ArrowRight"?1:-1);setTab(TORDER[(i+3)%3]);$({now:"tnow",doing:"tdoing",done:"tdone"}[tab]).focus()}};
 $("msg").onclick=e=>{const b=e.target.closest("[data-go]");if(b)setTab(b.dataset.go)};
@@ -151,7 +161,7 @@ function openForm(id){
   const last=[...items.values()].filter(v=>OFFER.some(o=>o[0]===v.type)).sort((a,b)=>b.up-a.up)[0];
   const x=id?items.get(id):clean({type:OFFER.some(o=>o[0]===ftype)?ftype:last?last.type:"film",st:TABS[tab][0],d:tab==="done"?today():""});
   $("dt").textContent=id?"Edit entry":"Add entry";typeSetByHand=false;
-  $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fsn").value=x.sn;$("fd").value=x.d;$("fn").value=x.n;rating=x.s;drawRate();
+  $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fsn").value=x.sn;$("fd").value=x.d;$("frd").value=x.rd||(x.type==="show"&&x.tv&&x.tv.pr?x.tv.pr.slice(0,4):"");$("fn").value=x.n;rating=x.s;drawRate();
   $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();$("dlg").showModal();
 }
 $("add").onclick=()=>openForm(null);
@@ -227,7 +237,7 @@ async function fetchTv(id,pick){
   const y=clean({...cur,tv:tv||{none:1,at:Date.now()}});
   if(tv)autoFinish(y);
   items.set(id,y);render();if(eid===id&&$("edlg").open)drawEps();await put(id,y);
-  if(wantPoster(id,y))queuePosters([id],eid===id);
+  if(wantInfo(id,y))queuePosters([id],eid===id);
 }
 const tvQ=[];let tvBusy=false,tvErr="";
 const stale=x=>x.type==="show"&&(!x.tv||(x.tv.none?Date.now()-x.tv.at>7*864e5:x.tv.st!=="Ended"&&Date.now()-x.tv.at>2*864e5));
@@ -257,23 +267,27 @@ async function loadPosters(){
   if(gone.length)imgDel(gone).catch(()=>{});
 }
 async function patchItem(id,p){const cur=items.get(id);if(!cur)return null;const y=clean({...cur,...p});items.set(id,y);await put(id,y);return y}
+const yearOf=d=>{const m=String(d||"").match(/\b(1[89]\d\d|20\d\d)\b/);return m?m[1]:""};
+const wantYear=x=>x.type!=="show"&&OFFER.some(o=>o[0]===x.type)&&!x.rd&&(!x.ry||Date.now()-x.ry>30*864e5);
+const wantInfo=(id,x)=>wantPoster(id,x)||wantYear(x);
 const wantPoster=(id,x)=>!x.pi?!(x.type==="show"&&!x.tv):x.pi.off?false:x.pi.none?Date.now()-x.pi.at>30*864e5:!!x.pi.u&&(x.pi.b===undefined||x.pi.b===1&&!posters.has(id));
 const tidy=s=>nameKey(String(s||"").replace(/\s*\([^)]*\)\s*$/,""));
-async function wikiPoster(x){
-  const k=KIND[x.type];if(!k)return "";
+async function wikiFind(x){
+  const k=KIND[x.type];if(!k)return {};
   const u="https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&redirects=1&prop=description|pageimages&piprop=thumbnail&pithumbsize=300&pilicense=any&generator=search&gsrlimit=10&gsrsearch="+encodeURIComponent(x.t+" "+k.k);
   const r=await fetch(u,{credentials:"omit",referrerPolicy:"no-referrer"});if(!r.ok)throw new Error("Wikipedia answered "+r.status);
   const pages=((await r.json()).query||{}).pages||[];const want=tidy(x.t),who=nameKey(x.c).split(" ").pop();
   let best=null,bs=0;
-  for(const pg of pages){if(!pg.thumbnail||!pg.description||classify(pg.description)!==x.type||tidy(pg.title)!==want)continue;
-    const sc=2+(who&&nameKey(pg.description).includes(who)?1:0)-(pg.index||0)/100;if(sc>bs){bs=sc;best=pg}}
-  return best?best.thumbnail.source:"";
+  for(const pg of pages){if(!pg.description||classify(pg.description)!==x.type||tidy(pg.title)!==want)continue;
+    const sc=2+(who&&nameKey(pg.description).includes(who)?1:0)+(pg.thumbnail?.5:0)-(pg.index||0)/100;if(sc>bs){bs=sc;best=pg}}
+  return best?{thumb:best.thumbnail&&IMGHOST.test(best.thumbnail.source)?best.thumbnail.source:"",year:yearOf(best.description)}:{};
 }
 async function fetchPoster(id){
-  let x=items.get(id);if(!x||!wantPoster(id,x))return;
-  let url=x.pi&&x.pi.u||"";
-  if(!url&&x.type==="show"&&x.tv&&x.tv.img)url=x.tv.img;
-  if(!url)url=await wikiPoster(x);
+  let x=items.get(id);if(!x)return;const needP=wantPoster(id,x),needY=wantYear(x);if(!needP&&!needY)return;
+  let url=needP&&x.pi&&x.pi.u||"";
+  if(needP&&!url&&x.type==="show"&&x.tv&&x.tv.img)url=x.tv.img;
+  if((needP&&!url)||needY){const f=await wikiFind(x);if(needP&&!url)url=f.thumb||"";if(needY){await patchItem(id,f.year?{rd:f.year}:{ry:Date.now()});if(f.year)render()}}
+  if(!needP)return;
   if(!url){await patchItem(id,{pi:{none:1,at:Date.now()}});return}
   try{
     const r=await fetch(url,{credentials:"omit",referrerPolicy:"no-referrer"});
@@ -300,7 +314,7 @@ async function runPosters(){
   await Promise.all([worker(),worker(),worker()]);
   pBusy=false;if($("sdlg").open)showPosterStats();setTimeout(maybeReload,0);
 }
-function queueAllPosters(){queuePosters([...items].filter(([id,x])=>wantPoster(id,x)).sort((a,b)=>b[1].up-a[1].up).map(([id])=>id))}
+function queueAllPosters(){queuePosters([...items].filter(([id,x])=>wantInfo(id,x)).sort((a,b)=>b[1].up-a[1].up).map(([id])=>id))}
 function showPosterStats(){
   const all=[...items];const have=all.filter(([id,x])=>posterOf(id,x)).length,none=all.filter(([,x])=>x.pi&&x.pi.none&&!x.pi.off).length,left=all.filter(([id,x])=>wantPoster(id,x)).length;
   $("pstat").textContent=have+" of "+all.length+" entries have a poster"+(none?" · "+none+" not found":"")+(left?" · "+left+" still to look up"+(pBusy?"…":navigator.onLine?"":" when you're online"):"");
@@ -340,7 +354,7 @@ async function mergeDups(ids){
   const caps=t=>(t.match(/[A-Z]/g)||[]).length;
   const title=xs.map(x=>x.t).sort((p,q)=>q.length-p.length||caps(q)-caps(p))[0];
   const m=clean({...b,t:title,s:rated?rated.s:0,c:first("c"),se:first("se"),sn:first("sn"),n:notes,w,sl,
-    d:base.st==="done"?(base.d||ds.pop()||""):base.d,tv:(base.tv&&base.tv.id?base.tv:(xs.find(x=>x.tv&&x.tv.id)||{}).tv)||base.tv,im:first("im"),
+    d:base.st==="done"?(base.d||ds.pop()||""):base.d,tv:(base.tv&&base.tv.id?base.tv:(xs.find(x=>x.tv&&x.tv.id)||{}).tv)||base.tv,im:first("im"),rd:first("rd"),
     pi:withPoster?withPoster.pi:base.pi,at:Math.min(...xs.map(x=>x.at)),up:Date.now()});
   if(withPoster&&withPoster.id!==base.id&&withPoster.pi&&withPoster.pi.b){
     const blob=await tx("img","readonly",s=>s.get(withPoster.id)).catch(()=>null);
@@ -499,7 +513,7 @@ async function put(id,x){try{await dbPut(id,x)}catch(e){toast("Could not save on
 $("f").onsubmit=async e=>{
   e.preventDefault();
   const old=edit?items.get(edit):null;
-  const x=clean({...(old||{}),t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,c:$("fc").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
+  const x=clean({...(old||{}),t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,c:$("fc").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,rd:$("frd").value.trim(),n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
   if(!x.t)return;
   const id=edit||newId();
   const look=x.type==="show"&&(!old||old.type!=="show"||!x.tv||(old.t!==x.t&&!x.im));
@@ -550,7 +564,7 @@ function fromWiki(pages){
     const d=cut(pg.description,200);if(!d)continue;
     const type=classify(d);if(!type)continue;
     const by=(d.match(/\bby\s+(.+)$/i)||[])[1]||"";
-    out.push({t:cut(pg.title,200).replace(/\s*\([^)]*\)\s*$/,""),c:cut(by,120),type,m:label(type)+" · "+d,p:pg.thumbnail&&IMGHOST.test(pg.thumbnail.source)?pg.thumbnail.source:""});
+    out.push({t:cut(pg.title,200).replace(/\s*\([^)]*\)\s*$/,""),c:cut(by,120),type,y:yearOf(d),m:label(type)+" · "+d,p:pg.thumbnail&&IMGHOST.test(pg.thumbnail.source)?pg.thumbnail.source:""});
   }
   return out;
 }
@@ -600,7 +614,7 @@ function lookup(){
 function pick(i){
   const x=sugList[i];if(!x)return;
   if(x.id){$("dlg").close();openForm(x.id);return}
-  $("ft").value=x.t;if(x.type&&[...$("fy").options].some(o=>o.value===x.type)){$("fy").value=x.type;syncSeries()}if(x.c&&!$("fc").value.trim())$("fc").value=x.c;
+  $("ft").value=x.t;if(x.type&&[...$("fy").options].some(o=>o.value===x.type)){$("fy").value=x.type;syncSeries()}if(x.c&&!$("fc").value.trim())$("fc").value=x.c;if(x.y&&!$("frd").value.trim())$("frd").value=x.y;
   pickedPoster=x.p&&x.type!=="show"?{t:x.t,u:x.p}:null;drawFormPoster();
   hideSug();$("ft").focus();
 }
@@ -675,7 +689,7 @@ const norm=h=>String(h||"").trim().replace(/([a-z])([A-Z])/g,"$1 $2").toLowerCas
    A date in 1970 means Sofa Time doesn't know it. */
 function sofaTable(lists,name){
   const day=v=>{if(!v)return "";const d=new Date(v);if(isNaN(d)||d.getFullYear()<1980)return "";return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
-  const head=["Media Type","Title","Status","Date Completed","IMDb ID"],rows=[],eps=[];
+  const head=["Media Type","Title","Status","Date Completed","IMDb ID","Release Date"],rows=[],eps=[];
   for(const [key,arr] of lists)for(const o of arr.slice(0,MAXROWS)){
     if(!o||typeof o!=="object"||!String(o.title||"").trim()||rows.length>=MAXROWS)continue;
     const tv=o.type==="tv"||Array.isArray(o.seasons),w={};let last="";
@@ -684,7 +698,8 @@ function sofaTable(lists,name){
       const d=day(e.watchedAt||e.addedDate);w[a+"x"+n]=d;if(d>last)last=d}
     const listed=/watch ?list|want|plan|queue|later/i.test(key+" "+(name||""));
     const st=typeof o.status==="string"&&o.status?o.status:listed?"want":tv?(Object.keys(w).length?"watching":"want"):(+o.plays>0||day(o.watchedAt)||!o.listedAt?"completed":"want");
-    rows.push([tv?"TV Show":"Movie",String(o.title).trim(),st,tv?last:day(o.watchedAt),String(o.imdb||"")]);eps.push(tv?w:null);
+    const rel=/^\d{4}-\d{2}-\d{2}/.test(o.release_date||"")&&!/^1970-01-01/.test(o.release_date)?o.release_date.slice(0,10):"";
+    rows.push([tv?"TV Show":"Movie",String(o.title).trim(),st,tv?last:day(o.watchedAt),String(o.imdb||""),rel]);eps.push(tv?w:null);
   }
   if(!rows.length)throw new Error("Couldn't find any shows or movies in that file.");
   return {name,head,rows,eps,sofa:true};
@@ -805,6 +820,7 @@ function buildEntries(){
   const fixedType=$("itype").value,fixedSt=$("ist").value,now=Date.now();
   /* extra columns some trackers export (e.g. Sequel): show name, episode, and rated-on as a fallback date */
   const hx=re=>imp.head.findIndex((h,i)=>re.test(norm(h))&&!Object.values(ci).includes(i));
+  const relCol=hx(/^(release date|released|original release date|release_date|first aired|publication date|published)$/),relYCol=hx(/^(release year|year|year released|original publication year|year published)$/);
   const imCol=hx(/^(imdb|imdb id|const)$/),showCol=hx(/^(show title|show name|series title|series name)$/),epCol=hx(/^(episode|episode number)$/),ratedCol=hx(/^(date rated|rated on|rated at)$/);
   const raw=(r,c)=>c>=0?String(r[c]??"").trim():"";
   let skipped=0;const left={};
@@ -824,7 +840,7 @@ function buildEntries(){
     if(fixedType==="col"&&(!incl.has(type)||!OFFER.some(o=>o[0]===type))){left[type]=(left[type]||0)+1;return null}
     let st=fixedSt==="col"?statusOf(cell(r,"st")):fixedSt;
     if(!st)st=rt||d?"done":"want";
-    return clean({t,type,st,s:rt,d:st==="done"?d:"",w:type==="show"&&imp.eps?imp.eps[i]:null,im:raw(r,imCol),c:cell(r,"c"),n:cell(r,"n"),se:SERIES[type]?se:"",sn:SERIES[type]?sn.replace(/^#/,""):"",at:now-i,up:now-i});
+    return clean({t,type,st,s:rt,d:st==="done"?d:"",w:type==="show"&&imp.eps?imp.eps[i]:null,im:raw(r,imCol),rd:dateOf(raw(r,relCol),order)||(raw(r,relYCol).match(/^(1[89]|20)\d\d$/)||[""])[0],c:cell(r,"c"),n:cell(r,"n"),se:SERIES[type]?se:"",sn:SERIES[type]?sn.replace(/^#/,""):"",at:now-i,up:now-i});
   }).filter(Boolean);
   return {list,skipped,left};
 }

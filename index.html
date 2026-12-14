@@ -26,7 +26,7 @@
     <div class="chips" id="types" role="group" aria-label="Filter by type"></div>
     <div class="row">
       <select id="fs" aria-label="Status"></select>
-      <select id="so" aria-label="Sort"><option value="upd">Recently updated</option><option value="rate">Highest rated</option><option value="date">Finished date</option><option value="az">Title A–Z</option><option value="series">Series order</option></select>
+      <select id="so" aria-label="Sort"></select>
     </div>
   </div>
 </div></header>
@@ -49,6 +49,7 @@
   <div class="row">
     <label>Creator<input id="fc" maxlength="120" placeholder="Director, author, studio…" autocomplete="off"></label>
     <label>Finished on<input id="fd" type="date"></label>
+    <label>Released<input id="frd" inputmode="numeric" maxlength="10" placeholder="Year" autocomplete="off"></label>
   </div>
   <div class="row hide" id="serrow">
     <label class="wide">Series<input id="fse" maxlength="150" autocomplete="off" placeholder="e.g. The Expanse"></label>
