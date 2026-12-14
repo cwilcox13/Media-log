@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="36";
+const VERSION="37";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -306,6 +306,69 @@ function showPosterStats(){
   $("pstat").textContent=have+" of "+all.length+" entries have a poster"+(none?" · "+none+" not found":"")+(left?" · "+left+" still to look up"+(pBusy?"…":navigator.onLine?"":" when you're online"):"");
   $("pagain").classList.toggle("hide",!none);
 }
+/* ---- duplicates: same title (ignoring capitals, punctuation, spaces, accents, & vs and) and same type ---- */
+const dupKey=x=>nameKey(x.t).replace(/ /g,"")+"|"+x.type;
+let dupIgnore=new Set(),dupGroups=[];
+const dupSig=ids=>[...ids].sort().join(",");
+function findDups(){
+  const by=new Map();for(const [id,x] of items){const k=dupKey(x);if(!k.startsWith("|")){if(!by.has(k))by.set(k,[]);by.get(k).push(id)}}
+  return [...by.values()].filter(ids=>ids.length>1&&!dupIgnore.has(dupSig(ids))).sort((a,b)=>items.get(a[0]).t.localeCompare(items.get(b[0]).t));
+}
+function showDupCount(){const n=findDups().length;$("dupn").textContent=n?n+(n===1?" possible duplicate":" possible duplicates")+" found.":"No duplicates found.";$("dup").textContent=n?"Review duplicates":"Check again"}
+function srcOf(x){const l=x.ib&&importLog.find(l=>l.id===x.ib);return l?"Imported from "+l.name:x.ib?"Imported":"Added "+new Date(x.at).toLocaleDateString([], {dateStyle:"medium"})}
+function drawDups(){
+  dupGroups=findDups();
+  $("dlist").innerHTML=dupGroups.length?dupGroups.map((ids,g)=>{const x0=items.get(ids[0]);
+    return `<section class="dgrp"><h3>${esc(x0.t)} <small>${esc(label(x0.type))} · ${ids.length} entries</small></h3>${ids.map(id=>{const x=items.get(id),p=x.type==="show"?progress(x):null,ps=posterOf(id,x);
+      return `<div class="drow">${ps?`<img class="fp" src="${esc(ps)}" alt="">`:""}<div><b>${esc(x.t)}</b><small>${esc([TABN[tabOf(x)]+(x.st==="drop"?" (dropped)":""),x.s?"Rated "+score(x.s):"Not rated",x.st==="done"&&x.d?"Finished "+nice(x.d):"",p&&p.tot?p.seen+"/"+p.tot+" episodes":"",x.c,x.se?x.se+(x.sn?" #"+x.sn:""):"",x.n?"Has notes":""].filter(Boolean).join(" · "))}</small><small>${esc(srcOf(x))}</small></div><button class="btn" type="button" data-keep="${g}:${esc(id)}">Keep this one</button></div>`}).join("")}
+      <div class="btns"><button class="btn pri" type="button" data-merge="${g}">Merge</button><button class="btn" type="button" data-notdup="${g}">Not duplicates</button></div></section>`}).join("")
+    :'<p class="src">No duplicates found.</p>';
+}
+const RANK={done:4,drop:3,doing:2,want:1};
+async function mergeDups(ids){
+  const xs=ids.map(id=>({id,...items.get(id)}));
+  const base=[...xs].sort((a,b)=>RANK[b.st]-RANK[a.st]||b.up-a.up)[0];
+  const rated=xs.filter(x=>x.s).sort((a,b)=>b.up-a.up)[0];
+  const first=k=>base[k]||(xs.find(x=>x[k])||{})[k]||"";
+  const w={};for(const x of xs)for(const [k,v] of Object.entries(x.w||{}))if(!(k in w)||(!w[k]&&v))w[k]=v;
+  const sl={};for(const x of xs)for(const [k,v] of Object.entries(x.sl||{}))sl[k]=Math.max(sl[k]||0,v);
+  const notes=[...new Set(xs.map(x=>x.n.trim()).filter(Boolean))].join("\n\n");
+  const ds=xs.filter(x=>x.st==="done"&&x.d).map(x=>x.d).sort();
+  const withPoster=xs.find(x=>x.id===base.id&&posterOf(x.id,x))||xs.find(x=>posterOf(x.id,x));
+  const {id:_,...b}=base;
+  /* the best-written title: "Spider-Man: Into the Spider-Verse" over "spider man into the spiderverse" */
+  const caps=t=>(t.match(/[A-Z]/g)||[]).length;
+  const title=xs.map(x=>x.t).sort((p,q)=>q.length-p.length||caps(q)-caps(p))[0];
+  const m=clean({...b,t:title,s:rated?rated.s:0,c:first("c"),se:first("se"),sn:first("sn"),n:notes,w,sl,
+    d:base.st==="done"?(base.d||ds.pop()||""):base.d,tv:(base.tv&&base.tv.id?base.tv:(xs.find(x=>x.tv&&x.tv.id)||{}).tv)||base.tv,im:first("im"),
+    pi:withPoster?withPoster.pi:base.pi,at:Math.min(...xs.map(x=>x.at)),up:Date.now()});
+  if(withPoster&&withPoster.id!==base.id&&withPoster.pi&&withPoster.pi.b){
+    const blob=await tx("img","readonly",s=>s.get(withPoster.id)).catch(()=>null);
+    if(blob){await imgPut(base.id,blob).catch(()=>{});setPoster(base.id,blob)}else m.pi=null;
+  }
+  const gone=xs.filter(x=>x.id!==base.id);
+  await tx("items","readwrite",s=>{s.put({id:base.id,...m});for(const x of gone)s.delete(x.id)});
+  items.set(base.id,m);for(const x of gone)items.delete(x.id);
+  return {xs,base:base.id};
+}
+async function keepDup(keep,ids){
+  const xs=ids.map(id=>({id,...items.get(id)})),gone=xs.filter(x=>x.id!==keep);
+  await tx("items","readwrite",s=>{for(const x of gone)s.delete(x.id)});for(const x of gone)items.delete(x.id);
+  return {xs};
+}
+function undoDups(xs){return async()=>{for(const x of xs){const{id,...y}=x;items.set(id,y)}await dbPutMany(xs).catch(()=>{});render();if($("ddlg").open)drawDups();if($("sdlg").open)showDupCount()}}
+$("dup").onclick=()=>{drawDups();$("ddlg").showModal()};
+$("dx").onclick=()=>$("ddlg").close();
+$("ddlg").addEventListener("close",()=>{if($("sdlg").open){showDupCount();showBackup()}setTimeout(maybeReload,0)});
+$("dlist").onclick=async e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+  try{
+    if(d.merge!=null){const ids=dupGroups[+d.merge];if(!ids)return;const t=items.get(ids[0]).t;const r=await mergeDups(ids);toast("Merged "+ids.length+" entries for “"+t.slice(0,30)+"”",undoDups(r.xs),10000)}
+    else if(d.keep!=null){const [g,id]=[d.keep.slice(0,d.keep.indexOf(":")),d.keep.slice(d.keep.indexOf(":")+1)];const ids=dupGroups[+g];if(!ids||!ids.includes(id))return;const r=await keepDup(id,ids);toast("Kept one, deleted "+(ids.length-1),undoDups(r.xs),10000)}
+    else if(d.notdup!=null){const ids=dupGroups[+d.notdup];if(!ids)return;const sig=dupSig(ids);dupIgnore.add(sig);metaSet("dupIgnore",[...dupIgnore]).catch(()=>{});
+      toast("Won't flag these again",()=>{dupIgnore.delete(sig);metaSet("dupIgnore",[...dupIgnore]).catch(()=>{});if($("ddlg").open)drawDups()})}
+  }catch(err){toast("Could not save on this device")}
+  render();drawDups();
+};
 $("pagain").onclick=async()=>{const ids=[...items].filter(([,x])=>x.pi&&x.pi.none&&!x.pi.off).map(([id])=>id);
   for(const id of ids){const y=clean({...items.get(id),pi:null});items.set(id,y)}
   await dbPutMany(ids.map(id=>({id,...items.get(id)}))).catch(()=>{});showPosterStats();queuePosters(ids)};
@@ -426,7 +489,10 @@ $("fst").onchange=()=>{const done=$("fst").value==="done";if(done&&!$("fd").valu
 
 window.addEventListener("error",e=>toast("Error: "+(e.message||"unknown")));
 window.addEventListener("unhandledrejection",e=>toast("Error: "+((e.reason&&e.reason.message)||e.reason||"unknown")));
-function toast(m,fn,ms){$("tm").textContent=m;undo=fn;$("tu").classList.toggle("hide",!fn);$("toast").style.display="flex";clearTimeout(toast.t);toast.t=setTimeout(()=>{$("toast").style.display="none"},ms||5000)}
+/* a toast shown while a window is open has to live inside that window, or the window blocks its Undo button */
+function toastHost(){const c=document.elementFromPoint(innerWidth/2,innerHeight/2);const d=c&&c.closest("dialog[open]");return d||[...document.querySelectorAll("dialog[open]")].pop()||document.body}
+document.addEventListener("close",e=>{if(e.target.tagName==="DIALOG"&&e.target.contains($("toast")))document.body.appendChild($("toast"))},true);
+function toast(m,fn,ms){const h=toastHost();if($("toast").parentNode!==h)h.appendChild($("toast"));$("tm").textContent=m;undo=fn;$("tu").classList.toggle("hide",!fn);$("toast").style.display="flex";clearTimeout(toast.t);toast.t=setTimeout(()=>{$("toast").style.display="none"},ms||5000)}
 $("tu").onclick=()=>{if(undo)undo();undo=null;$("toast").style.display="none"};
 
 async function put(id,x){try{await dbPut(id,x)}catch(e){toast("Could not save on this device")}}
@@ -876,7 +942,7 @@ $("cgo").onclick=async()=>{
     for(const r of gone){const{id,...x}=r;items.set(id,x)}importLog=log;metaSet("imports",importLog).catch(()=>{});render();showBackup();
   },12000);
 };
-$("set").onclick=()=>{showBackup();drawImports();showPosterStats();$("sdlg").showModal()};
+$("set").onclick=()=>{showBackup();drawImports();showPosterStats();showDupCount();$("sdlg").showModal()};
 $("sx").onclick=()=>$("sdlg").close();
 $("imp").onclick=()=>{$("sdlg").close();imp=null;$("iupd").checked=false;$("ipaste").value="";$("ierr").classList.add("hide");$("is2").classList.add("hide");$("is1").classList.remove("hide");$("idlg").showModal()};
 $("ix").onclick=()=>$("idlg").close();
@@ -935,6 +1001,7 @@ $("igo").onclick=async()=>{
     ready=true;$("add").disabled=false;render();showBackup();
     finishCaughtUp();queueStale();document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()}});window.addEventListener("online",()=>{if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()});
     loadPosters().then(()=>{render();queueAllPosters()});
+    metaGet("dupIgnore").then(v=>{if(Array.isArray(v))dupIgnore=new Set(v.filter(x=>typeof x==="string"))}).catch(()=>{});
     metaGet("imports").then(v=>{if(Array.isArray(v))importLog=v.filter(l=>l&&typeof l.id==="string")}).catch(()=>{});
     Promise.all([metaGet("importExclude"),metaGet("importInclude")]).then(([ex,inc])=>{
       if(Array.isArray(ex))excl=new Set(ex);
@@ -947,7 +1014,7 @@ $("igo").onclick=async()=>{
 })();
 /* ---- updates: check whenever the app is opened or brought back, reload once a new version is ready ---- */
 let updateReady=false;
-function maybeReload(){if(updateReady&&!writing&&!$("dlg").open&&!$("idlg").open&&!$("sdlg").open&&!$("cdlg").open&&!$("edlg").open&&!$("rdlg").open&&!tvBusy&&!pBusy){updateReady=false;location.reload()}}
+function maybeReload(){if(updateReady&&!writing&&!$("dlg").open&&!$("idlg").open&&!$("sdlg").open&&!$("cdlg").open&&!$("edlg").open&&!$("rdlg").open&&!$("ddlg").open&&!tvBusy&&!pBusy){updateReady=false;location.reload()}}
 if("serviceWorker" in navigator){
   let hadController=!!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!hadController){hadController=true;return}updateReady=true;maybeReload()});

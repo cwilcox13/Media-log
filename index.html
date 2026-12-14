@@ -78,6 +78,12 @@
     <div class="btns"><button class="btn hide" id="pagain" type="button">Look again for missing posters</button></div>
   </section>
   <section class="grid">
+    <h3>Duplicates</h3>
+    <p class="src">Entries with the same title and type, in any tab. Merge them into one, keep one, or mark them as not duplicates.</p>
+    <p class="src" id="dupn"></p>
+    <div class="btns"><button class="btn" id="dup" type="button">Find duplicates</button></div>
+  </section>
+  <section class="grid">
     <h3>Past imports</h3>
     <p class="src">Delete everything an import added, for example to redo it. Ratings an import updated on entries you already had are not changed back.</p>
     <div id="imps"></div>
@@ -100,6 +106,12 @@
   <div class="ehead"><img id="qimg" class="fp hide" alt=""><div><h2 id="qt">Rate it</h2><p class="src" id="qsub"></p></div></div>
   <div class="rate"><button type="button" id="qrminus" aria-label="Lower rating by 0.25">−</button><input type="range" id="qrr" min="1" max="10" step="0.25" aria-label="Rating out of 10"><button type="button" id="qrplus" aria-label="Raise rating by 0.25">+</button><output id="qro" aria-live="polite"></output></div>
   <div class="btns"><button class="btn" id="qskip" type="button">Not now</button><button class="btn pri" id="qsave" type="button">Save rating</button></div>
+</form></dialog>
+
+<dialog id="ddlg"><form method="dialog" class="grid">
+  <div class="top"><h2>Duplicates</h2><button class="btn" id="dx" type="button">Done</button></div>
+  <p class="src">Merge keeps the furthest-along status, the latest rating, every watched episode and all notes. Keep this one deletes the others. Each can be undone.</p>
+  <div id="dlist"></div>
 </form></dialog>
 
 <dialog id="cdlg"><form method="dialog" class="grid">
