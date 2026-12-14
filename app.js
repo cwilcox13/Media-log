@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="27";
+const VERSION="28";
 const TYPES=[["film","Movie","MOV"],["show","TV show","TV"],["book","Book","BK"],["manga","Manga","MG"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -23,7 +23,11 @@ const isDay=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||"");
 const cleanTv=v=>{if(!v||typeof v!=="object")return null;const str=(x,n)=>String(x||"").slice(0,n);
   if(v.none)return {none:1,at:+v.at||Date.now()};if(!(+v.id>0))return null;
   const e={};if(v.e&&typeof v.e==="object")for(const k of Object.keys(v.e).slice(0,20000)){const m=k.match(/^(\d{1,4})x(\d{1,5})$/),t=v.e[k];if(m&&+m[2]>0&&Array.isArray(t))e[+m[1]+"x"+ +m[2]]=[str(t[0],150),isDay(t[1])?t[1]:""]}
-  return {id:Math.floor(+v.id),name:str(v.name,200),net:str(v.net,80),st:str(v.st,30),pr:isDay(v.pr)?v.pr:"",en:isDay(v.en)?v.en:"",gen:(Array.isArray(v.gen)?v.gen:[]).slice(0,8).map(g=>str(g,40)),sum:str(v.sum,3000),rt:Math.min(999,Math.max(0,Math.floor(+v.rt||0))),e,at:+v.at||0}};
+  return {id:Math.floor(+v.id),name:str(v.name,200),net:str(v.net,80),st:str(v.st,30),pr:isDay(v.pr)?v.pr:"",en:isDay(v.en)?v.en:"",gen:(Array.isArray(v.gen)?v.gen:[]).slice(0,8).map(g=>str(g,40)),sum:str(v.sum,3000),rt:Math.min(999,Math.max(0,Math.floor(+v.rt||0))),img:IMGHOST.test(v.img||"")?v.img:"",e,at:+v.at||0}};
+const IMGHOST=/^https:\/\/(upload\.wikimedia\.org|static\.tvmaze\.com)\/[^\s"'<>]{1,500}$/;
+const cleanPi=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};
+  if(v.own)return {...o,own:1,b:1,off:1};if(v.none)return {...o,none:1,...(v.off?{off:1}:{})};
+  if(!IMGHOST.test(v.u||""))return null;return {...o,u:v.u,...(v.b===1||v.b===0?{b:v.b}:{})}};
 const clean=o=>({
   t:String(o.t||"").trim().slice(0,200),
   type:TYPES.some(x=>x[0]===o.type)?o.type:"other",
@@ -38,6 +42,7 @@ const clean=o=>({
   w:cleanW(o.w),sl:cleanSl(o.sl),
   im:/^tt\d{5,10}$/.test(o.im||"")?o.im:"",
   tv:cleanTv(o.tv),
+  pi:cleanPi(o.pi),
   at:+o.at||Date.now(),
   up:+o.up||Date.now()
 });
@@ -45,8 +50,8 @@ const clean=o=>({
 /* ---- on-device storage (IndexedDB) ---- */
 let idb=null;
 const openDb=()=>new Promise((res,rej)=>{
-  const r=indexedDB.open("media-log",1);
-  r.onupgradeneeded=()=>{r.result.createObjectStore("items",{keyPath:"id"});r.result.createObjectStore("meta")};
+  const r=indexedDB.open("media-log",2);
+  r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains("items"))d.createObjectStore("items",{keyPath:"id"});if(!d.objectStoreNames.contains("meta"))d.createObjectStore("meta");if(!d.objectStoreNames.contains("img"))d.createObjectStore("img")};
   r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);
 });
 let writing=0;
@@ -91,7 +96,7 @@ function render(){
   const cmp={upd:(a,b)=>b[1].up-a[1].up,rate:(a,b)=>b[1].s-a[1].s||b[1].up-a[1].up,date:(a,b)=>(b[1].d||"").localeCompare(a[1].d||""),series:(a,b)=>(!a[1].se)-(!b[1].se)||a[1].se.localeCompare(b[1].se)||(parseFloat(a[1].sn)||0)-(parseFloat(b[1].sn)||0)||a[1].t.localeCompare(b[1].t),az:(a,b)=>a[1].t.localeCompare(b[1].t)}[so];
   a.sort(cmp);
   $("list").innerHTML=a.slice(0,shown).map(([id,x])=>{const T=TYPES.find(t=>t[0]===x.type),tv=tvBits(id,x);return `<div class="item" data-id="${esc(id)}" tabindex="0" role="button">
-    <div class="tag" aria-hidden="true">${T[2]}</div><h2>${esc(x.t)}</h2>
+    ${posterOf(id,x)?`<div class="tag poster" aria-hidden="true"><img src="${esc(posterOf(id,x))}" alt="" loading="lazy" decoding="async"></div>`:`<div class="tag" aria-hidden="true">${T[2]}</div>`}<h2>${esc(x.t)}</h2>
     <div class="meta">${esc(T[1])}${x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):""} · ${ST[x.st]}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""}${tv[0]} ${x.s?`<span class="score" aria-label="Rated ${score(x.s)} out of 10">${score(x.s)}</span>`:""}</div>
     ${tv[1]}${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
   if(moreObs){moreObs.disconnect();if($("more"))moreObs.observe($("more"))}
@@ -108,7 +113,7 @@ function openForm(id){
   const x=id?items.get(id):clean({type:last?last.type:"film",st:"done",d:today()});
   $("dt").textContent=id?"Edit entry":"Add entry";typeSetByHand=false;
   $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fsn").value=x.sn;$("fd").value=x.d;$("fn").value=x.n;rating=x.s;drawRate();
-  $("fdel").classList.toggle("hide",!id);syncSeries();$("dlg").showModal();
+  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();$("dlg").showModal();
 }
 $("add").onclick=()=>openForm(null);
 const openItem=id=>{const x=items.get(id);if(x&&x.type==="show")openEps(id);else openForm(id)};
@@ -160,7 +165,7 @@ async function tvGet(path,tries=0){
 }
 function tvFrom(j){
   const e={};for(const ep of (j._embedded&&j._embedded.episodes)||[]){if(!(ep&&ep.season>=0&&ep.number>0))continue;e[epKey(ep.season,ep.number)]=[String(ep.name||"").slice(0,150),/^\d{4}-\d{2}-\d{2}$/.test(ep.airdate)?ep.airdate:""]}
-  return {id:j.id,name:j.name,net:(j.network&&j.network.name)||(j.webChannel&&j.webChannel.name)||"",st:j.status||"",pr:j.premiered||"",en:j.ended||"",gen:j.genres||[],sum:plain(j.summary),rt:j.averageRuntime||j.runtime||0,e,at:Date.now()};
+  return {id:j.id,name:j.name,net:(j.network&&j.network.name)||(j.webChannel&&j.webChannel.name)||"",st:j.status||"",pr:j.premiered||"",en:j.ended||"",gen:j.genres||[],sum:plain(j.summary),rt:j.averageRuntime||j.runtime||0,img:(j.image&&(j.image.medium||j.image.original))||"",e,at:Date.now()};
 }
 const tvLoad=async tid=>{const j=await tvGet("/shows/"+(+tid)+"?embed=episodes");return j&&tvFrom(j)};
 const nameKey=s=>String(s||"").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g,"").replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();
@@ -177,6 +182,7 @@ async function fetchTv(id,pick){
   const y=clean({...cur,tv:tv||{none:1,at:Date.now()}});
   if(tv)autoFinish(y);
   items.set(id,y);render();if(eid===id&&$("edlg").open)drawEps();await put(id,y);
+  if(wantPoster(id,y))queuePosters([id],eid===id);
 }
 const tvQ=[];let tvBusy=false,tvErr="";
 const stale=x=>x.type==="show"&&(!x.tv||(x.tv.none?Date.now()-x.tv.at>7*864e5:x.tv.st!=="Ended"&&Date.now()-x.tv.at>2*864e5));
@@ -194,6 +200,92 @@ async function runTv(){
 }
 function queueStale(){queueTv([...items].filter(([,x])=>stale(x)).sort((a,b)=>b[1].up-a[1].up).map(([id])=>id))}
 
+/* ---- posters: found on Wikipedia (TVmaze for shows), downloaded once and kept on this device ---- */
+const posters=new Map(); /* entry id -> object URL of the saved image */
+const imgGet=()=>new Promise(res=>{const out=[];try{const c=idb.transaction("img").objectStore("img").openCursor();c.onsuccess=()=>{const r=c.result;if(r){out.push([r.key,r.value]);r.continue()}else res(out)};c.onerror=()=>res(out)}catch(e){res(out)}});
+const imgPut=(id,b)=>tx("img","readwrite",s=>{s.put(b,id)});
+const imgDel=ids=>tx("img","readwrite",s=>{for(const id of ids)s.delete(id)});
+function setPoster(id,blob){const old=posters.get(id);if(old)URL.revokeObjectURL(old);if(blob)posters.set(id,URL.createObjectURL(blob));else posters.delete(id)}
+const posterOf=(id,x)=>!x.pi?"":x.pi.b?posters.get(id)||"":x.pi.u&&x.pi.b===0?x.pi.u:"";
+async function loadPosters(){
+  const gone=[];for(const [k,b] of await imgGet()){if(items.has(k)&&b instanceof Blob)setPoster(k,b);else gone.push(k)}
+  if(gone.length)imgDel(gone).catch(()=>{});
+}
+async function patchItem(id,p){const cur=items.get(id);if(!cur)return null;const y=clean({...cur,...p});items.set(id,y);await put(id,y);return y}
+const wantPoster=(id,x)=>!x.pi?!(x.type==="show"&&!x.tv):x.pi.off?false:x.pi.none?Date.now()-x.pi.at>30*864e5:!!x.pi.u&&(x.pi.b===undefined||x.pi.b===1&&!posters.has(id));
+const tidy=s=>nameKey(String(s||"").replace(/\s*\([^)]*\)\s*$/,""));
+async function wikiPoster(x){
+  const k=KIND[x.type];if(!k)return "";
+  const u="https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&redirects=1&prop=description|pageimages&piprop=thumbnail&pithumbsize=300&pilicense=any&generator=search&gsrlimit=10&gsrsearch="+encodeURIComponent(x.t+" "+k.k);
+  const r=await fetch(u,{credentials:"omit",referrerPolicy:"no-referrer"});if(!r.ok)throw new Error("Wikipedia answered "+r.status);
+  const pages=((await r.json()).query||{}).pages||[];const want=tidy(x.t),who=nameKey(x.c).split(" ").pop();
+  let best=null,bs=0;
+  for(const pg of pages){if(!pg.thumbnail||!pg.description||classify(pg.description)!==x.type||tidy(pg.title)!==want)continue;
+    const sc=2+(who&&nameKey(pg.description).includes(who)?1:0)-(pg.index||0)/100;if(sc>bs){bs=sc;best=pg}}
+  return best?best.thumbnail.source:"";
+}
+async function fetchPoster(id){
+  let x=items.get(id);if(!x||!wantPoster(id,x))return;
+  let url=x.pi&&x.pi.u||"";
+  if(!url&&x.type==="show"&&x.tv&&x.tv.img)url=x.tv.img;
+  if(!url)url=await wikiPoster(x);
+  if(!url){await patchItem(id,{pi:{none:1,at:Date.now()}});return}
+  try{
+    const r=await fetch(url,{credentials:"omit",referrerPolicy:"no-referrer"});
+    const b=r.ok?await r.blob():null;
+    if(!b||!/^image\//.test(b.type)||b.size>3e6)throw new Error("not an image");
+    await imgPut(id,b);setPoster(id,b);await patchItem(id,{pi:{u:url,b:1,at:Date.now()}});
+  }catch(e){
+    if(!navigator.onLine)throw e;
+    /* the image host didn't allow saving a copy: show it straight from there instead */
+    await patchItem(id,{pi:{u:url,b:0,at:Date.now()}});
+  }
+  render();if(eid===id&&$("edlg").open)drawEps();
+}
+const pQ=[];let pBusy=false;
+function queuePosters(ids,front){for(const id of ids){const i=pQ.indexOf(id);if(i>=0)pQ.splice(i,1);front?pQ.unshift(id):pQ.push(id)}if(!pBusy)runPosters()}
+async function runPosters(){
+  pBusy=true;
+  while(pQ.length){if(!navigator.onLine)break;const id=pQ[0];try{await fetchPoster(id);pQ.shift()}catch(e){break}if($("sdlg").open)showPosterStats();await sleep(400)}
+  pBusy=false;if($("sdlg").open)showPosterStats();setTimeout(maybeReload,0);
+}
+function queueAllPosters(){queuePosters([...items].filter(([id,x])=>wantPoster(id,x)).sort((a,b)=>b[1].up-a[1].up).map(([id])=>id))}
+function showPosterStats(){
+  const all=[...items];const have=all.filter(([id,x])=>posterOf(id,x)).length,none=all.filter(([,x])=>x.pi&&x.pi.none&&!x.pi.off).length,left=all.filter(([id,x])=>wantPoster(id,x)).length;
+  $("pstat").textContent=have+" of "+all.length+" entries have a poster"+(none?" · "+none+" not found":"")+(left?" · "+left+" still to look up"+(pBusy?"…":navigator.onLine?"":" when you're online"):"");
+  $("pagain").classList.toggle("hide",!none);
+}
+$("pagain").onclick=async()=>{const ids=[...items].filter(([,x])=>x.pi&&x.pi.none&&!x.pi.off).map(([id])=>id);
+  for(const id of ids){const y=clean({...items.get(id),pi:null});items.set(id,y)}
+  await dbPutMany(ids.map(id=>({id,...items.get(id)}))).catch(()=>{});showPosterStats();queuePosters(ids)};
+
+/* the entry form: your own picture, or remove */
+let formPoster=null,pickedPoster=null; /* {blob} | {remove:1} | null ;  Wikipedia thumbnail of a picked suggestion */
+function drawFormPoster(){
+  const x=edit?items.get(edit):null;
+  const src=formPoster&&formPoster.url?formPoster.url:formPoster&&formPoster.remove?"":x?posterOf(edit,x):"";
+  $("fpimg").classList.toggle("hide",!src);if(src)$("fpimg").src=src;else $("fpimg").removeAttribute("src");
+  $("fprm").classList.toggle("hide",!src);
+  $("fpnote").textContent=src?"":pickedPoster?"Poster will be added from Wikipedia":x&&x.pi&&x.pi.off?"No poster":x&&x.pi&&x.pi.none?"No poster found":x&&!x.pi&&pQ.includes(edit)?"Looking for a poster…":"A poster is looked up when you save";
+}
+async function shrink(file){
+  const bmp=await createImageBitmap(file);const w=Math.min(400,bmp.width),h=Math.round(bmp.height*w/bmp.width);
+  const c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").drawImage(bmp,0,0,w,h);
+  return await new Promise(r=>c.toBlob(r,"image/jpeg",0.85));
+}
+$("fpfile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+  try{const b=await shrink(f);if(formPoster&&formPoster.url)URL.revokeObjectURL(formPoster.url);formPoster={blob:b,url:URL.createObjectURL(b)};drawFormPoster()}catch(err){toast("Couldn't read that image")}};
+$("fprm").onclick=()=>{if(formPoster&&formPoster.url)URL.revokeObjectURL(formPoster.url);formPoster={remove:1};drawFormPoster()};
+async function applyFormPoster(id,x,old){
+  const fp=formPoster;formPoster=null;
+  if(fp&&fp.blob){await imgPut(id,fp.blob).catch(()=>{});setPoster(id,fp.blob);URL.revokeObjectURL(fp.url);await patchItem(id,{pi:{own:1,b:1,off:1,at:Date.now()}});render();return}
+  if(fp&&fp.remove){setPoster(id,null);imgDel([id]).catch(()=>{});await patchItem(id,{pi:{none:1,off:1,at:Date.now()}});render();return}
+  const retitled=old&&(old.t!==x.t||old.type!==x.type);
+  if(pickedPoster&&pickedPoster.t===x.t){await patchItem(id,{pi:{u:pickedPoster.u,at:Date.now()}});queuePosters([id],true)}
+  else if(!old||retitled&&!(old.pi&&old.pi.own)){if(old){setPoster(id,null);imgDel([id]).catch(()=>{})}await patchItem(id,{pi:null});if(x.type!=="show")queuePosters([id],true)}
+  pickedPoster=null;
+}
+
 /* -- Episodes screen -- */
 let eid=null,openS=new Set(),eSearch=null;
 function openEps(id){eid=id;eSearch=null;const x=items.get(id),p=progress(x);openS=new Set([p.next?p.next[0]:p.up?p.up[0]:p.ss.length?p.ss[p.ss.length-1][0]:1]);drawEps();$("edlg").showModal();
@@ -203,7 +295,7 @@ function drawEps(){
   const fa=document.activeElement;if(fa&&$("eseas").contains(fa))fa.blur();
   const x=items.get(eid);if(!x){$("edlg").close();return}
   const p=progress(x),last=p.ss[p.ss.length-1],tv=x.tv&&!x.tv.none?x.tv:null,busy=tvQ.includes(eid);
-  $("et").textContent=x.t;
+  $("et").textContent=x.t;const ps=posterOf(eid,x);$("eimg").classList.toggle("hide",!ps);if(ps)$("eimg").src=ps;
   const yrs=tv&&tv.pr?tv.pr.slice(0,4)+(tv.en?(tv.en.slice(0,4)!==tv.pr.slice(0,4)?"–"+tv.en.slice(0,4):""):tv.st==="Running"?"–":""):"";
   $("einfo").innerHTML=tv?`<p class="src">${esc([tv.net,yrs,tv.st==="Running"?"Still running":tv.st==="Ended"?"Ended":tv.st,tv.rt?tv.rt+" min":"",(tv.gen||[]).join(", ")].filter(Boolean).join(" · "))}</p>
       ${tv.sum?`<details class="sum"><summary>About</summary><p>${esc(tv.sum)}</p></details>`:""}
@@ -281,6 +373,7 @@ $("f").onsubmit=async e=>{
   if(look&&old&&old.t!==x.t&&!x.im)x.tv=null;
   $("dlg").close();items.set(id,x);render();await put(id,x);showBackup();
   if(look)queueTv([id],true);
+  await applyFormPoster(id,items.get(id),old);
 };
 $("fdel").onclick=async()=>{
   const id=edit,x=items.get(id);$("dlg").close();items.delete(id);render();
@@ -322,12 +415,12 @@ function fromWiki(pages){
     const d=cut(pg.description,200);if(!d)continue;
     const type=classify(d);if(!type)continue;
     const by=(d.match(/\bby\s+(.+)$/i)||[])[1]||"";
-    out.push({t:cut(pg.title,200).replace(/\s*\([^)]*\)\s*$/,""),c:cut(by,120),type,m:label(type)+" · "+d});
+    out.push({t:cut(pg.title,200).replace(/\s*\([^)]*\)\s*$/,""),c:cut(by,120),type,m:label(type)+" · "+d,p:pg.thumbnail&&IMGHOST.test(pg.thumbnail.source)?pg.thumbnail.source:""});
   }
   return out;
 }
 async function wiki(q,signal){
-  const base="https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&prop=description&redirects=1&";
+  const base="https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&prop=description|pageimages&piprop=thumbnail&pithumbsize=300&pilicense=any&redirects=1&";
   const get=async u=>{const r=await fetch(base+u,{signal,credentials:"omit",referrerPolicy:"no-referrer"});if(!r.ok)throw new Error("lookup failed");const j=await r.json();return ((j.query&&j.query.pages)||[]).sort((a,b)=>(a.index||0)-(b.index||0))};
   let res=fromWiki(await get("generator=prefixsearch&gpslimit=50&gpssearch="+encodeURIComponent(q)));
   if(res.length<4)res=res.concat(fromWiki(await get("generator=search&gsrlimit=30&gsrsearch="+encodeURIComponent(q))));
@@ -373,6 +466,7 @@ function pick(i){
   const x=sugList[i];if(!x)return;
   if(x.id){$("dlg").close();openForm(x.id);return}
   $("ft").value=x.t;if(x.type&&[...$("fy").options].some(o=>o.value===x.type)){$("fy").value=x.type;syncSeries()}if(x.c&&!$("fc").value.trim())$("fc").value=x.c;
+  pickedPoster=x.p&&x.type!=="show"?{t:x.t,u:x.p}:null;drawFormPoster();
   hideSug();$("ft").focus();
 }
 $("ft").addEventListener("input",lookup);
@@ -713,7 +807,7 @@ $("cgo").onclick=async()=>{
     for(const r of gone){const{id,...x}=r;items.set(id,x)}importLog=log;metaSet("imports",importLog).catch(()=>{});render();showBackup();
   },12000);
 };
-$("set").onclick=()=>{showBackup();drawImports();$("sdlg").showModal()};
+$("set").onclick=()=>{showBackup();drawImports();showPosterStats();$("sdlg").showModal()};
 $("sx").onclick=()=>$("sdlg").close();
 $("imp").onclick=()=>{$("sdlg").close();imp=null;$("iupd").checked=false;$("ipaste").value="";$("ierr").classList.add("hide");$("is2").classList.add("hide");$("is1").classList.remove("hide");$("idlg").showModal()};
 $("ix").onclick=()=>$("idlg").close();
@@ -752,6 +846,7 @@ $("igo").onclick=async()=>{
   try{await dbPutMany(rows.concat(changed))}catch(e){toast("Could not save on this device");$("igo").disabled=false;return}
   for(const r of rows.concat(changed)){const{id,...x}=r;items.set(id,x)}
   queueTv(rows.concat(changed).filter(r=>r.type==="show"&&!(r.tv&&r.tv.id)).map(r=>r.id));
+  queuePosters(rows.filter(r=>r.type!=="show").map(r=>r.id));
   if(rows.length){importLog.unshift({id:ib,name:cut(imp.name||"Pasted list",120),at:now});importLog=importLog.slice(0,200);metaSet("imports",importLog).catch(()=>{})}
   $("idlg").close();render();showBackup();
   const msg=[];if(rows.length)msg.push("Imported "+rows.length+(rows.length===1?" entry":" entries"));if(upd.size)msg.push((msg.length?"updated ":"Updated ")+upd.size+(upd.size===1?" rating":" ratings"));if(eps.size)msg.push((msg.length?"added episodes to ":"Added episodes to ")+eps.size+(eps.size===1?" show":" shows"));
@@ -769,7 +864,8 @@ $("igo").onclick=async()=>{
     for(const r of await dbAll()){const{id,...x}=r;const c=clean(x);items.set(id,c);if(!("s" in r)||"r" in r)old.push({id,...c})}
     if(old.length)dbPutMany(old).catch(()=>{}); /* save star ratings converted to 1–10 */
     ready=true;$("add").disabled=false;render();showBackup();
-    queueStale();document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&!tvBusy)queueStale()});window.addEventListener("online",()=>{if(!tvBusy)queueStale()});
+    queueStale();document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()}});window.addEventListener("online",()=>{if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()});
+    loadPosters().then(()=>{render();queueAllPosters()});
     metaGet("imports").then(v=>{if(Array.isArray(v))importLog=v.filter(l=>l&&typeof l.id==="string")}).catch(()=>{});
     Promise.all([metaGet("importExclude"),metaGet("importInclude")]).then(([ex,inc])=>{
       if(Array.isArray(ex))excl=new Set(ex);
@@ -782,7 +878,7 @@ $("igo").onclick=async()=>{
 })();
 /* ---- updates: check whenever the app is opened or brought back, reload once a new version is ready ---- */
 let updateReady=false;
-function maybeReload(){if(updateReady&&!writing&&!$("dlg").open&&!$("idlg").open&&!$("sdlg").open&&!$("cdlg").open&&!$("edlg").open&&!tvBusy){updateReady=false;location.reload()}}
+function maybeReload(){if(updateReady&&!writing&&!$("dlg").open&&!$("idlg").open&&!$("sdlg").open&&!$("cdlg").open&&!$("edlg").open&&!tvBusy&&!pBusy){updateReady=false;location.reload()}}
 if("serviceWorker" in navigator){
   let hadController=!!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!hadController){hadController=true;return}updateReady=true;maybeReload()});

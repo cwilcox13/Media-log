@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src https://en.wikipedia.org https://api.tvmaze.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://upload.wikimedia.org https://static.tvmaze.com; manifest-src 'self'; worker-src 'self'; connect-src https://en.wikipedia.org https://api.tvmaze.com https://upload.wikimedia.org https://static.tvmaze.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#4a0f24">
@@ -39,6 +39,7 @@
 <dialog id="dlg"><form id="f" method="dialog">
   <h2 id="dt">Add entry</h2>
   <div class="field"><label for="ft">Title</label><span class="src">Start typing: movies, TV, books, manga and games are suggested</span><input id="ft" required maxlength="200" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sug"><ul id="sug" role="listbox" class="hide" aria-label="Suggestions"></ul><p id="sugsrc" class="src hide"></p></div>
+  <div class="prow"><img id="fpimg" class="fp hide" alt="Poster"><div class="grid"><span class="src" id="fpnote"></span><div class="btns"><label class="btn">Choose image<input type="file" id="fpfile" accept="image/*" class="hide"></label><button class="btn hide" id="fprm" type="button">Remove</button></div></div></div>
   <div class="row">
     <label>Type<select id="fy"></select><span class="src">Set for you when you pick a suggestion</span></label>
     <label>Status<select id="fst"><option value="want">Want to</option><option value="doing">In progress</option><option value="done">Finished</option><option value="drop">Dropped</option></select></label>
@@ -70,19 +71,25 @@
     <div class="btns"><button class="btn" id="imp" type="button">Import…</button></div>
   </section>
   <section class="grid">
+    <h3>Posters</h3>
+    <p class="src">Posters come from Wikipedia (TVmaze for TV shows) and are saved on this device, so they show offline. To use your own, open an entry and tap Choose image.</p>
+    <p class="src" id="pstat"></p>
+    <div class="btns"><button class="btn hide" id="pagain" type="button">Look again for missing posters</button></div>
+  </section>
+  <section class="grid">
     <h3>Past imports</h3>
     <p class="src">Delete everything an import added, for example to redo it. Ratings an import updated on entries you already had are not changed back.</p>
     <div id="imps"></div>
   </section>
   <section class="grid">
     <h3>Privacy</h3>
-    <p class="src">Your entries are never sent anywhere. Two things leave the phone: what you type in the Title box, sent to Wikipedia to suggest titles, and the names or IMDb IDs of TV shows in your log, sent to TVmaze to get their seasons and episodes. Neither sees what you watched, rated or wrote.</p>
+    <p class="src">Your entries are never sent anywhere. Two things leave the phone: what you type in the Title box, sent to Wikipedia to suggest titles, and the names or IMDb IDs of TV shows in your log, sent to TVmaze to get their seasons and episodes. Titles are also looked up on Wikipedia to find posters, and each poster is downloaded once from Wikipedia or TVmaze. None of them sees what you watched, rated or wrote.</p>
   </section>
 </form></dialog>
 
 <dialog id="edlg"><form method="dialog" class="grid">
   <div class="top"><h2 id="et">Episodes</h2><button class="btn" id="ex" type="button">Done</button></div>
-  <div id="einfo"></div><p class="src" id="eprog"></p><progress id="epb" max="1" value="0"></progress>
+  <div class="ehead"><img id="eimg" class="fp hide" alt=""><div id="einfo"></div></div><p class="src" id="eprog"></p><progress id="epb" max="1" value="0"></progress>
   <div id="enext" class="btns"></div>
   <div id="eseas"></div>
   <div class="btns"><button class="btn" id="eadds" type="button">+ Add season</button><button class="btn" id="eedit" type="button">Edit details</button></div>
