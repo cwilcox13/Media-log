@@ -1,7 +1,7 @@
 "use strict";
 {
-const VERSION="21";
-const TYPES=[["film","Film","FLM"],["show","TV show","TV"],["book","Book","BK"],["manga","Manga","MG"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
+const VERSION="22";
+const TYPES=[["film","Movie","MOV"],["show","TV show","TV"],["book","Book","BK"],["manga","Manga","MG"],["game","Game","GM"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
 /* types that can belong to a series, with an example for the form */
@@ -86,7 +86,7 @@ function render(){
   if(moreObs){moreObs.disconnect();if($("more"))moreObs.observe($("more"))}
   const all=[...items.values()],rated=all.filter(x=>x.s),yr=String(new Date().getFullYear());
   $("stats").innerHTML=[[all.length,"Entries"],[all.filter(x=>x.st==="done"&&x.d.startsWith(yr)).length,"Finished in "+yr],[rated.length?score(rated.reduce((n,x)=>n+x.s,0)/rated.length):"–","Average rating"],[all.filter(x=>x.st==="want").length,"On the list"]].map(s=>`<div><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
-  if(ready){$("msg").textContent=items.size?"Nothing matches.":"Nothing logged yet. Tap + Add to log your first film, book or show.";$("msg").classList.toggle("hide",!!a.length)}
+  if(ready){$("msg").textContent=items.size?"Nothing matches.":"Nothing logged yet. Tap + Add to log your first movie, book or game.";$("msg").classList.toggle("hide",!!a.length)}
 }
 $("q").oninput=resetRender;$("fs").onchange=resetRender;$("so").onchange=resetRender;
 $("types").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;ftype=b.dataset.t;shown=PAGE;for(const c of $("types").children)c.setAttribute("aria-pressed",c===b);render()};
