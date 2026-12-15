@@ -182,3 +182,22 @@ a.wpc:active{transform:translateY(1px)}
 .banner:not(.hide)+.ehead #eimg{box-shadow:0 6px 18px #000c}
 #fbn:not(.hide)+h2{margin-top:-44px;position:relative;z-index:1;text-shadow:0 2px 12px #000}
 #dt:focus{outline:none}
+/* For you */
+.row>#recs{flex:0 0 auto}
+#recs{white-space:nowrap}
+#xlist{display:grid;gap:14px}
+.rec{display:flex;gap:12px;padding:12px;border-radius:14px;border:1px solid var(--line);background:linear-gradient(#1f1f25,#17171c)}
+.rec .fp{width:64px;height:96px}
+.rec .tag{display:grid;place-items:center}
+.recb{min-width:0;flex:1;display:grid;gap:4px;align-content:start}
+.recb h3{margin:0;font-size:17px;overflow-wrap:anywhere}.recb h3 small{color:var(--mut);font-weight:500}
+.recb .btns{margin-top:4px}
+.rec.onlist{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset,0 4px 16px #0008}
+.onl{display:inline-block;justify-self:start;margin:0;padding:2px 10px;border-radius:99px;background:var(--accg);color:var(--acci);font-size:13px;font-weight:700}
+.recb .btns{display:flex;flex-wrap:wrap;gap:8px}
+.recb .btns .btn{min-height:38px;padding:0 14px;font-size:15px;flex:0 0 auto;width:auto}
+.recb .note{-webkit-line-clamp:3}
+#xdlg h2 small{font-size:15px;font-weight:600;margin-left:4px}
+.recb p{margin:0}
+.recb .btns{align-items:center;gap:14px}
+.xhide{color:var(--mut);font-size:14px}

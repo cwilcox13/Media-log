@@ -27,6 +27,7 @@
     <div class="row">
       <select id="fs" aria-label="Status"></select>
       <select id="so" aria-label="Sort"></select>
+      <button class="btn hide" id="recs" type="button">✦ For you</button>
     </div>
   </div>
 </div></header>
@@ -104,7 +105,7 @@
   </section>
   <section class="grid">
     <h3>Privacy</h3>
-    <p class="src">Your entries are never sent anywhere. Two things leave the phone: what you type in the Title box, sent to Wikipedia to suggest titles, and the names or IMDb IDs of TV shows in your log, sent to TVmaze to get their seasons and episodes. Titles are also looked up on Wikipedia to find posters, and each poster is downloaded once from Wikipedia or TVmaze. If you add a TMDB key, the IMDb IDs or names of TV shows and movies you open are also sent to TMDB to find where they stream. Titles of manga you open are sent to AniList to find official places to read them. Titles and authors of books you open are sent to Open Library to check for free copies. Titles of games you open are sent to Wikidata to find their platforms and stores. None of them sees what you watched, rated or wrote.</p>
+    <p class="src">Your entries are never sent anywhere. Two things leave the phone: what you type in the Title box, sent to Wikipedia to suggest titles, and the names or IMDb IDs of TV shows in your log, sent to TVmaze to get their seasons and episodes. Titles are also looked up on Wikipedia to find posters, and each poster is downloaded once from Wikipedia or TVmaze. If you add a TMDB key, the IMDb IDs or names of TV shows and movies you open are also sent to TMDB to find where they stream. Titles of manga you open are sent to AniList to find official places to read them. Titles and authors of books you open are sent to Open Library to check for free copies. Titles of games you open are sent to Wikidata to find their platforms and stores. None of them sees what you watched, rated or wrote. For you (TV) sends TMDB the TV shows you rated highest, to get recommendations; never the ratings themselves.</p>
   </section>
 </form></dialog>
 
@@ -128,6 +129,11 @@
   <div class="pfopts" id="popts"></div>
   <label>Something else<input id="pother" maxlength="60" autocomplete="off" placeholder="Type a platform"></label>
   <div class="btns"><button class="btn" id="pskip" type="button">Skip</button><button class="btn pri" id="pgo" type="button" disabled>Start</button></div>
+</form></dialog>
+<dialog id="xdlg"><form method="dialog" class="grid">
+  <div class="top"><h2>For you <small class="src">TV shows</small></h2><button class="btn" id="xdone" type="button">Done</button></div>
+  <p class="src" id="xnote"></p>
+  <div id="xlist"></div>
 </form></dialog>
 <dialog id="ddlg"><form method="dialog" class="grid">
   <div class="top"><h2>Duplicates</h2><button class="btn" id="dx" type="button">Done</button></div>
