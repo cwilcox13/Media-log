@@ -201,3 +201,8 @@ a.wpc:active{transform:translateY(1px)}
 .recb p{margin:0}
 .recb .btns{align-items:center;gap:14px}
 .xhide{color:var(--mut);font-size:14px}
+/* each row is its own rounded black card */
+.item{border:1px solid #2a2a32;border-bottom:1px solid #2a2a32;border-radius:18px;background:#000;margin:0 0 10px;box-shadow:0 4px 14px #0007}
+.item .sw{background:#000;padding:12px 12px 12px 12px;border-radius:17px}
+.item .sdel{border-radius:0 17px 17px 0}
+.item progress{margin-right:2px}
