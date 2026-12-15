@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="51";
+const VERSION="52";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -16,6 +16,14 @@ const newId=()=>crypto.randomUUID?crypto.randomUUID():[...crypto.getRandomValues
 /* ratings: 1–10 in steps of 0.25; 0 means not rated */
 const toScore=v=>v>0?Math.max(1,Math.min(10,Math.round(v*4)/4)):0;
 const score=v=>v?String(+(+v).toFixed(2)):"";
+/* TV shows are rated 1–5 in whole steps; s5 marks a rating already on that scale */
+const five=t=>t==="show";
+const to5=v=>v>0?Math.max(1,Math.min(5,Math.round(v))):0;
+const fit=(v,t)=>five(t)?to5(v):toScore(v);
+const outOf=t=>five(t)?" / 5":" / 10";
+const stepOf=t=>five(t)?1:.25;
+const nrm=x=>x.s?(x.s5?x.s*2:x.s):0; /* for comparing across scales */
+const RSET=(el,t)=>{el.min=1;el.max=five(t)?5:10;el.step=stepOf(t);el.setAttribute("aria-label","Rating out of "+(five(t)?5:10))};
 /* TV: w = watched episodes {"1x3":"2024-05-01" or "" if the date is unknown}, sl = episodes per season {"1":10} */
 const cleanW=w=>{const o={};if(w&&typeof w==="object")for(const k of Object.keys(w).slice(0,20000)){const m=k.match(/^(\d{1,4})x(\d{1,5})$/);if(m&&+m[2]>0)o[+m[1]+"x"+ +m[2]]=/^\d{4}-\d{2}-\d{2}$/.test(w[k])?w[k]:""}return o};
 const cleanSl=v=>{const o={};if(v&&typeof v==="object")for(const k of Object.keys(v).slice(0,500))if(/^\d{1,4}$/.test(k)&&+v[k]>=0&&+v[k]<=9999)o[+k]=Math.floor(+v[k]);return o};
@@ -32,7 +40,9 @@ const clean=o=>({
   t:String(o.t||"").trim().slice(0,200),
   type:TYPES.some(x=>x[0]===o.type)?o.type:"other",
   st:ST[o.st]?o.st:"want",
-  s:toScore(o.s!=null&&o.s!==""?+o.s:(+o.r||0)*2),
+  ...(()=>{const t=TYPES.some(x=>x[0]===o.type)?o.type:"other",v=o.s!=null&&o.s!==""?+o.s:(+o.r||0)*2;
+    if(five(t))return {s:o.s5?to5(v):to5(v/2),s5:1};
+    return {s:toScore(o.s5?v*2:v)}})(),
   c:String(o.c||"").slice(0,120),
   se:String(o.se||"").trim().slice(0,150),
   sn:String(o.sn??"").trim().slice(0,12),
@@ -90,13 +100,16 @@ function drawChips(searching){
 }
 $("fy").innerHTML=typeOpts("");
 
+let rType="film";
 function drawRate(){
-  $("rr").value=rating||5.5;$("rr").classList.toggle("unset",!rating);
-  $("ro").textContent=rating?score(rating)+" / 10":"Not rated";$("rclr").classList.toggle("hide",!rating);
+  const t=$("fy").value||"film";if(t!==rType){if(rating)rating=five(t)&&!five(rType)?to5(rating/2):!five(t)&&five(rType)?toScore(rating*2):rating;rType=t}
+  RSET($("rr"),t);$("rminus").setAttribute("aria-label","Lower rating by "+stepOf(t));$("rplus").setAttribute("aria-label","Raise rating by "+stepOf(t));
+  $("rr").value=rating||(five(t)?3:5.5);$("rr").classList.toggle("unset",!rating);
+  $("ro").textContent=rating?score(rating)+outOf($("fy").value):"Not rated";$("rclr").classList.toggle("hide",!rating);
 }
-$("rr").addEventListener("input",()=>{rating=toScore(+$("rr").value);drawRate()});
-$("rminus").onclick=()=>{rating=rating?toScore(rating-.25):5;drawRate()};
-$("rplus").onclick=()=>{rating=rating?toScore(rating+.25):5;drawRate()};
+$("rr").addEventListener("input",()=>{rating=fit(+$("rr").value,$("fy").value);drawRate()});
+$("rminus").onclick=()=>{const t=$("fy").value;rating=rating?fit(rating-stepOf(t),t):five(t)?3:5;drawRate()};
+$("rplus").onclick=()=>{const t=$("fy").value;rating=rating?fit(rating+stepOf(t),t):five(t)?3:5;drawRate()};
 $("rclr").onclick=()=>{rating=0;drawRate()};
 
 /* long lists are drawn a page at a time; more load as you scroll */
@@ -118,7 +131,7 @@ function render(){
   /* episodes aired but not watched; caught-up shows and shows without an episode list go last */
   const leftOf=new Map(),left=x=>{if(!leftOf.has(x)){const p=x.type==="show"?progress(x):null;leftOf.set(x,p&&p.tot&&p.tot>p.seen?p.tot-p.seen:null)}return leftOf.get(x)};
   const byLeft=dir=>(a,b)=>{const l=left(a[1]),r=left(b[1]);return (l==null)-(r==null)||(l==null?0:dir*(l-r))||b[1].up-a[1].up};
-  const cmp={leftfew:byLeft(1),leftmost:byLeft(-1),relnew:(a,b)=>(!rel(a[1]))-(!rel(b[1]))||rel(b[1]).localeCompare(rel(a[1])),relold:(a,b)=>(!rel(a[1]))-(!rel(b[1]))||rel(a[1]).localeCompare(rel(b[1])),upd:(a,b)=>b[1].up-a[1].up,rate:(a,b)=>b[1].s-a[1].s||b[1].up-a[1].up,date:(a,b)=>(b[1].d||"").localeCompare(a[1].d||""),series:(a,b)=>(!a[1].se)-(!b[1].se)||a[1].se.localeCompare(b[1].se)||(parseFloat(a[1].sn)||0)-(parseFloat(b[1].sn)||0)||a[1].t.localeCompare(b[1].t),az:(a,b)=>a[1].t.localeCompare(b[1].t)}[so];
+  const cmp={leftfew:byLeft(1),leftmost:byLeft(-1),relnew:(a,b)=>(!rel(a[1]))-(!rel(b[1]))||rel(b[1]).localeCompare(rel(a[1])),relold:(a,b)=>(!rel(a[1]))-(!rel(b[1]))||rel(a[1]).localeCompare(rel(b[1])),upd:(a,b)=>b[1].up-a[1].up,rate:(a,b)=>nrm(b[1])-nrm(a[1])||b[1].up-a[1].up,date:(a,b)=>(b[1].d||"").localeCompare(a[1].d||""),series:(a,b)=>(!a[1].se)-(!b[1].se)||a[1].se.localeCompare(b[1].se)||(parseFloat(a[1].sn)||0)-(parseFloat(b[1].sn)||0)||a[1].t.localeCompare(b[1].t),az:(a,b)=>a[1].t.localeCompare(b[1].t)}[so];
   /* in Up next, things in progress come before things you want to get to */
   const grouped=false;
   a.sort(grouped?(p,r)=>(p[1].st!=="doing")-(r[1].st!=="doing")||cmp(p,r):cmp);
@@ -132,7 +145,7 @@ function render(){
   if(moreObs){moreObs.disconnect();if($("more"))moreObs.observe($("more"))}
   /* the numbers describe what's on screen: this tab and category (or search) */
   const all=a.map(([,x])=>x),rated=all.filter(x=>x.s);
-  $("stats").innerHTML=[[all.length,"Entries"],[rated.length?score(rated.reduce((n,x)=>n+x.s,0)/rated.length):"–","Average rating"],[rated.length,"Rated"]].map(s=>`<div><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
+  $("stats").innerHTML=[[all.length,"Entries"],[rated.length?(rated.every(x=>x.s5)?score(rated.reduce((n,x)=>n+x.s,0)/rated.length)+" / 5":score(rated.reduce((n,x)=>n+nrm(x),0)/rated.length)):"–","Average rating"],[rated.length,"Rated"]].map(s=>`<div><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
   if(ready)lookNote();
   if(ready){const others=TORDER.filter(t=>t!==tab&&n[t]);
     $("msg").innerHTML=!items.size?"Nothing logged yet. Tap + Add to log your first movie, book or game."
@@ -165,7 +178,7 @@ function openForm(id){
   const last=[...items.values()].filter(v=>OFFER.some(o=>o[0]===v.type)).sort((a,b)=>b.up-a.up)[0];
   const x=id?items.get(id):clean({type:OFFER.some(o=>o[0]===ftype)?ftype:last?last.type:"film",st:TABS[tab][0],d:tab==="done"?today():""});
   $("dt").textContent=id?"Edit entry":"Add entry";typeSetByHand=false;
-  $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fsn").value=x.sn;$("fd").value=x.d;$("frd").value=x.rd||(x.type==="show"&&x.tv&&x.tv.pr?x.tv.pr.slice(0,4):"");$("fn").value=x.n;rating=x.s;drawRate();
+  $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fsn").value=x.sn;$("fd").value=x.d;$("frd").value=x.rd||(x.type==="show"&&x.tv&&x.tv.pr?x.tv.pr.slice(0,4):"");$("fn").value=x.n;rating=x.s;rType=x.type;drawRate();
   $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();$("dlg").showModal();
 }
 $("add").onclick=()=>openForm(null);
@@ -501,12 +514,12 @@ function openRate(id,justNow){const x=items.get(id);if(!x||$("rdlg").open)return
   $("qt").textContent=justNow?"Finished! Rate it?":"Rate it";$("qsub").textContent=x.t+" · "+label(x.type);
   const ps=posterOf(id,x);$("qimg").classList.toggle("hide",!ps);if(ps)$("qimg").src=ps;
   drawQ();$("rdlg").showModal()}
-function drawQ(){$("qro").textContent=rVal?score(rVal)+" / 10":"Not rated";$("qrr").value=rVal||5.5;$("qrr").classList.toggle("unset",!rVal);$("qsave").disabled=!rVal}
+function drawQ(){const t=(items.get(rId)||{}).type;RSET($("qrr"),t);$("qro").textContent=rVal?score(rVal)+outOf(t):"Not rated";$("qrr").value=rVal||(five(t)?3:5.5);$("qrr").classList.toggle("unset",!rVal);$("qsave").disabled=!rVal}
 /* after you finish something yourself (not after imports or background updates) */
 function askRating(id,before){const x=items.get(id);if(x&&x.st==="done"&&!x.s&&(!before||before.st!=="done"))setTimeout(()=>openRate(id,true),250)}
-$("qrr").oninput=()=>{rVal=toScore(+$("qrr").value);drawQ()};
-$("qrminus").onclick=()=>{rVal=rVal?toScore(rVal-.25):5;drawQ()};
-$("qrplus").onclick=()=>{rVal=rVal?toScore(rVal+.25):5;drawQ()};
+$("qrr").oninput=()=>{rVal=fit(+$("qrr").value,(items.get(rId)||{}).type);drawQ()};
+$("qrminus").onclick=()=>{const t=(items.get(rId)||{}).type;rVal=rVal?fit(rVal-stepOf(t),t):five(t)?3:5;drawQ()};
+$("qrplus").onclick=()=>{const t=(items.get(rId)||{}).type;rVal=rVal?fit(rVal+stepOf(t),t):five(t)?3:5;drawQ()};
 $("qskip").onclick=()=>$("rdlg").close();
 $("qsave").onclick=async()=>{const id=rId;$("rdlg").close();if(!rVal||!items.get(id))return;const y=clean({...items.get(id),s:rVal,up:Date.now()});items.set(id,y);render();if(eid===id&&$("edlg").open)drawEps();await put(id,y);toast("Rated “"+y.t.slice(0,30)+"” "+score(rVal))};
 $("rdlg").addEventListener("close",()=>{rId=null;setTimeout(maybeReload,0)});
@@ -530,7 +543,7 @@ async function put(id,x){try{await dbPut(id,x)}catch(e){toast("Could not save on
 $("f").onsubmit=async e=>{
   e.preventDefault();
   const old=edit?items.get(edit):null;
-  const x=clean({...(old||{}),t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,c:$("fc").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,rd:$("frd").value.trim(),n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
+  const x=clean({...(old||{}),t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,s5:five($("fy").value)?1:0,c:$("fc").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,rd:$("frd").value.trim(),n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
   if(!x.t)return;
   const id=edit||newId();
   const look=x.type==="show"&&(!old||old.type!=="show"||!x.tv||(old.t!==x.t&&!x.im));
@@ -595,7 +608,7 @@ const NOT=/\b(director|actor|actress|producer|critic|writer|novelist|author|poet
 /* the part of a description that says what the thing is: before "by", "of", "in", "that"… and without (dates) */
 const headOf=d=>d.replace(/\([^)]*\)/g," ").split(/\b(by|developed|published|directed|created|written|produced|hosted|designed|edited|illustrated|translated|narrated|released|from|based|starring|of|in|on|for|that|which|where|about|with|played|used|featuring|set)\b|[,;:–—]/i)[0].replace(/\s+/g," ").trim();
 const cache=new Map();let typeSetByHand=false;
-$("fy").addEventListener("change",()=>{typeSetByHand=true;syncSeries()});
+$("fy").addEventListener("change",()=>{typeSetByHand=true;syncSeries();drawRate()});
 function syncSeries(){const ex=SERIES[$("fy").value];$("serrow").classList.toggle("hide",!ex);if(ex)$("fse").placeholder="e.g. "+ex}
 let sugCtl=null,sugTimer=0,sugList=[],sugIdx=-1;
 const cut=(v,n)=>String(v||"").slice(0,n);
@@ -916,7 +929,7 @@ function drawImport(){
     $("iincl").innerHTML=OFFER.filter(t=>n[t[0]]).map(t=>`<label class="chk"><input type="checkbox" data-t="${t[0]}"${incl.has(t[0])?" checked":""}> ${esc(plural(t[1]))} (${n[t[0]]})</label>`).join("");
   }
   const leftN=Object.values(left||{}).reduce((a,b)=>a+b,0);
-  $("iprev").innerHTML=add.slice(0,5).map(x=>`<div><b>${esc(x.t)}</b><br><small>${esc(label(x.type))}${x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):""} · ${ST[x.st]}${x.s?" · "+score(x.s)+"/10":""}${x.d?" · "+esc(x.d):""}${Object.keys(x.w).length?" · "+Object.keys(x.w).length+" episodes watched":""}${x.c?" · "+esc(x.c):""}${x.n?" · "+esc(x.n.slice(0,60)):""}</small></div>`).join("")||"<div>Nothing to import with these settings.</div>";
+  $("iprev").innerHTML=add.slice(0,5).map(x=>`<div><b>${esc(x.t)}</b><br><small>${esc(label(x.type))}${x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):""} · ${ST[x.st]}${x.s?" · "+score(x.s)+outOf(x.type).replace(/ /g,""):""}${x.d?" · "+esc(x.d):""}${Object.keys(x.w).length?" · "+Object.keys(x.w).length+" episodes watched":""}${x.c?" · "+esc(x.c):""}${x.n?" · "+esc(x.n.slice(0,60)):""}</small></div>`).join("")||"<div>Nothing to import with these settings.</div>";
   const ups=[...upd].slice(0,5).map(([id,u])=>{const x=items.get(id);return `<div><b>${esc(x.t)}</b><br><small>Rating ${x.s?score(x.s):"none"} → ${score(u.s)}</small></div>`}).join("");
   const epl=[...eps].slice(0,5).map(([id,nw])=>`<div><b>${esc(items.get(id).t)}</b><br><small>+${Object.keys(nw).length} watched ${Object.keys(nw).length===1?"episode":"episodes"}</small></div>`).join("");
   if(ups||epl)$("iprev").innerHTML=(add.length?$("iprev").innerHTML:"")+ups+epl;
@@ -1058,7 +1071,7 @@ $("igo").onclick=async()=>{
   try{
     idb=await openDb();
     const old=[];
-    for(const r of await dbAll()){const{id,...x}=r;const c=clean(x);items.set(id,c);if(!("s" in r)||"r" in r)old.push({id,...c})}
+    for(const r of await dbAll()){const{id,...x}=r;const c=clean(x);items.set(id,c);if(!("s" in r)||"r" in r||(c.s5&&!r.s5))old.push({id,...c})}
     if(old.length)dbPutMany(old).catch(()=>{}); /* save star ratings converted to 1–10 */
     ready=true;$("add").disabled=false;render();showBackup();
     finishCaughtUp();queueStale();document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()}});window.addEventListener("online",()=>{if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()});
