@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="41";
+const VERSION="42";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -680,7 +680,7 @@ $("dlg").addEventListener("close",()=>{clearTimeout(sugTimer);if(sugCtl)sugCtl.a
 async function showBackup(){const t=await metaGet("lastBackup").catch(()=>null);const n=await tx("items","readonly",s=>s.count()).catch(()=>"?");$("bk").textContent=(t?"Last backup: "+new Date(t).toLocaleDateString():"No backup yet.")+" · "+n+(n===1?" entry":" entries")+" saved on this device · "+(isApp?"Home Screen app":"browser")+" · v"+VERSION}
 $("exp").onclick=async()=>{
   const data=JSON.stringify({app:"media-log",v:2,exported:new Date().toISOString(),items:[...items.entries()].map(([id,x])=>({id,...x}))},null,1);
-  const name="media-log-"+today()+".json";
+  const name="supertrack-"+today()+".json";
   const file=new File([data],name,{type:"application/json"});
   try{
     if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name})}

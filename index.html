@@ -9,8 +9,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Media log">
-<title>Media log</title>
+<meta name="apple-mobile-web-app-title" content="SuperTrack">
+<title>SuperTrack</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -18,7 +18,7 @@
 </head>
 <body>
 <header><div class="wrap">
-  <div class="top"><h1>Media log</h1><button class="gear" id="set" type="button" aria-label="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.6 7.6 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.7 1.7 1l.4 2.6c0 .2.3.4.5.4h4c.2 0 .5-.2.5-.4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg><span>Settings</span></button></div>
+  <div class="top"><h1>SuperTrack</h1><button class="gear" id="set" type="button" aria-label="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.6 7.6 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.7 1.7 1l.4 2.6c0 .2.3.4.5.4h4c.2 0 .5-.2.5-.4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg><span>Settings</span></button></div>
   <div class="stats" id="stats"></div>
   <div class="tabs" role="tablist" aria-label="Lists"><button type="button" role="tab" id="tnow" data-tab="now" aria-controls="list">Up next <b id="cnow"></b></button><button type="button" role="tab" id="tdoing" data-tab="doing" aria-controls="list">In progress <b id="cdoing"></b></button><button type="button" role="tab" id="tdone" data-tab="done" aria-controls="list">Finished <b id="cdone"></b></button></div>
   <div class="tools">
@@ -69,7 +69,7 @@
   </section>
   <section class="grid">
     <h3>Import</h3>
-    <p class="src">Bring in entries from an Excel or CSV file (Google Sheets, Sequel and others), a Sofa Time JSON export, a pasted list of titles, or a Media log backup. Files are read on this device.</p>
+    <p class="src">Bring in entries from an Excel or CSV file (Google Sheets, Sequel and others), a Sofa Time JSON export, a pasted list of titles, or a SuperTrack (Media log) backup. Files are read on this device.</p>
     <div class="btns"><button class="btn" id="imp" type="button">Import…</button></div>
   </section>
   <section class="grid">
@@ -124,7 +124,7 @@
 <dialog id="idlg"><form id="iform" method="dialog">
   <h2>Import</h2>
   <div id="is1" class="grid">
-    <p class="src">Read on this phone only; nothing is uploaded. Works with an Excel (.xlsx) or CSV file, including ones saved from Google Sheets or Numbers, a pasted list of titles, or a Media log backup.</p>
+    <p class="src">Read on this phone only; nothing is uploaded. Works with an Excel (.xlsx) or CSV file, including ones saved from Google Sheets or Numbers, a pasted list of titles, or a SuperTrack (Media log) backup.</p>
     <label class="btn lbl">Choose a file…<input id="ifile" type="file" accept=".xlsx,.csv,.tsv,.txt,.json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain,text/tab-separated-values,application/json" class="hide"></label>
     <label>Or paste: one title per line, or rows copied from a spreadsheet<textarea id="ipaste" rows="5" spellcheck="false"></textarea></label>
     <p id="ierr" class="warn hide"></p>
@@ -133,7 +133,7 @@
   <div id="is2" class="grid hide">
     <p id="ifound"></p>
     <label id="isheetw" class="hide">Sheet<select id="isheet"></select></label>
-    <p class="src">Match your columns to Media log's fields.</p>
+    <p class="src">Match your columns to SuperTrack's fields.</p>
     <div class="map" id="imap"></div>
     <div class="row">
       <label>Import as<select id="itype"></select></label>
