@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="52";
+const VERSION="53";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -19,9 +19,9 @@ const score=v=>v?String(+(+v).toFixed(2)):"";
 /* TV shows are rated 1–5 in whole steps; s5 marks a rating already on that scale */
 const five=t=>t==="show";
 const to5=v=>v>0?Math.max(1,Math.min(5,Math.round(v))):0;
-const fit=(v,t)=>five(t)?to5(v):toScore(v);
+const fit=(v,t)=>five(t)?to5(v):t==="book"?(v>0?Math.max(1,Math.min(10,Math.round(v*2)/2)):0):toScore(v); /* books: steps of 0.5 */
 const outOf=t=>five(t)?" / 5":" / 10";
-const stepOf=t=>five(t)?1:.25;
+const stepOf=t=>five(t)?1:t==="book"?.5:.25;
 const nrm=x=>x.s?(x.s5?x.s*2:x.s):0; /* for comparing across scales */
 const RSET=(el,t)=>{el.min=1;el.max=five(t)?5:10;el.step=stepOf(t);el.setAttribute("aria-label","Rating out of "+(five(t)?5:10))};
 /* TV: w = watched episodes {"1x3":"2024-05-01" or "" if the date is unknown}, sl = episodes per season {"1":10} */
@@ -42,7 +42,7 @@ const clean=o=>({
   st:ST[o.st]?o.st:"want",
   ...(()=>{const t=TYPES.some(x=>x[0]===o.type)?o.type:"other",v=o.s!=null&&o.s!==""?+o.s:(+o.r||0)*2;
     if(five(t))return {s:o.s5?to5(v):to5(v/2),s5:1};
-    return {s:toScore(o.s5?v*2:v)}})(),
+    return {s:fit(o.s5?v*2:v,t)}})(),
   c:String(o.c||"").slice(0,120),
   se:String(o.se||"").trim().slice(0,150),
   sn:String(o.sn??"").trim().slice(0,12),
@@ -102,7 +102,7 @@ $("fy").innerHTML=typeOpts("");
 
 let rType="film";
 function drawRate(){
-  const t=$("fy").value||"film";if(t!==rType){if(rating)rating=five(t)&&!five(rType)?to5(rating/2):!five(t)&&five(rType)?toScore(rating*2):rating;rType=t}
+  const t=$("fy").value||"film";if(t!==rType){if(rating)rating=five(t)&&!five(rType)?to5(rating/2):!five(t)&&five(rType)?fit(rating*2,t):fit(rating,t);rType=t}
   RSET($("rr"),t);$("rminus").setAttribute("aria-label","Lower rating by "+stepOf(t));$("rplus").setAttribute("aria-label","Raise rating by "+stepOf(t));
   $("rr").value=rating||(five(t)?3:5.5);$("rr").classList.toggle("unset",!rating);
   $("ro").textContent=rating?score(rating)+outOf($("fy").value):"Not rated";$("rclr").classList.toggle("hide",!rating);
@@ -1071,7 +1071,7 @@ $("igo").onclick=async()=>{
   try{
     idb=await openDb();
     const old=[];
-    for(const r of await dbAll()){const{id,...x}=r;const c=clean(x);items.set(id,c);if(!("s" in r)||"r" in r||(c.s5&&!r.s5))old.push({id,...c})}
+    for(const r of await dbAll()){const{id,...x}=r;const c=clean(x);items.set(id,c);if(!("s" in r)||"r" in r||(c.s5&&!r.s5)||c.s!==r.s)old.push({id,...c})}
     if(old.length)dbPutMany(old).catch(()=>{}); /* save star ratings converted to 1–10 */
     ready=true;$("add").disabled=false;render();showBackup();
     finishCaughtUp();queueStale();document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()}});window.addEventListener("online",()=>{if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()});
