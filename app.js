@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="77";
+const VERSION="78";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -214,6 +214,9 @@ function openForm(id){
   $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();drawBn(id,$("fbn"));if(id)$("dt").tabIndex=-1;else $("dt").removeAttribute("tabindex");$("dt").toggleAttribute("autofocus",!!id);$("dlg").showModal();if(id){$("dt").focus({preventScroll:true})}if(id)ensureBn(id);if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id&&items.get(id).type==="game"){drawGm(id);ensureGm(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
 }
 $("add").onclick=()=>openForm(null);
+/* closing a window hands focus back to the row you tapped, which then shows a focus ring: drop it unless you're using a keyboard */
+let usingKeys=false;addEventListener("keydown",e=>{if(e.key==="Tab")usingKeys=true},true);addEventListener("pointerdown",()=>{usingKeys=false},true);
+for(const d of document.querySelectorAll("dialog"))d.addEventListener("close",()=>setTimeout(()=>{const a=document.activeElement;if(!usingKeys&&a&&a!==document.body&&a.closest&&a.closest("#list"))a.blur()},0));
 const openItem=id=>{const x=items.get(id);if(x&&x.type==="show")openEps(id);else openForm(id)};
 $("list").onclick=e=>{if(e.target.id==="more"){showMore();return}const nb=e.target.closest("[data-nx]");if(nb){quickMark(nb.dataset.nx);return}const fb=e.target.closest("[data-fin]");if(fb){finishItem(fb.dataset.fin);return}const sb=e.target.closest("[data-start]");if(sb){startItem(sb.dataset.start);return}const rb=e.target.closest("[data-rate]");if(rb){openRate(rb.dataset.rate);return}const it=e.target.closest(".item");if(it)openItem(it.dataset.id)};
 $("list").onkeydown=e=>{if(e.target.closest("button"))return;if(e.key==="Enter"||e.key===" "){const it=e.target.closest(".item");if(it){e.preventDefault();openItem(it.dataset.id)}}};
