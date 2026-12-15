@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="55";
+const VERSION="56";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -31,13 +31,7 @@ const isDay=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||"");
 const cleanTv=v=>{if(!v||typeof v!=="object")return null;const str=(x,n)=>String(x||"").slice(0,n);
   if(v.none)return {none:1,at:+v.at||Date.now()};if(!(+v.id>0))return null;
   const e={};if(v.e&&typeof v.e==="object")for(const k of Object.keys(v.e).slice(0,20000)){const m=k.match(/^(\d{1,4})x(\d{1,5})$/),t=v.e[k];if(m&&+m[2]>0&&Array.isArray(t))e[+m[1]+"x"+ +m[2]]=[str(t[0],150),isDay(t[1])?t[1]:""]}
-  return {id:Math.floor(+v.id),name:str(v.name,200),net:str(v.net,80),st:str(v.st,30),pr:isDay(v.pr)?v.pr:"",en:isDay(v.en)?v.en:"",gen:(Array.isArray(v.gen)?v.gen:[]).slice(0,8).map(g=>str(g,40)),sum:str(v.sum,3000),rt:Math.min(999,Math.max(0,Math.floor(+v.rt||0))),img:IMGHOST.test(v.img||"")?v.img:"",imdb:/^tt\d{5,10}$/.test(v.imdb||"")?v.imdb:"",e,at:+v.at||0}};
-/* where to watch (TMDB): id, country, when, link, and provider lists [name, logo path] */
-const LOGO=/^\/[\w-]{4,80}\.(jpg|png|svg)$/;
-const cleanWp=v=>{if(!v||typeof v!=="object"||!/^[A-Z]{2}$/.test(v.c||""))return null;const o={c:v.c,at:+v.at||Date.now()};
-  if(v.none)return {...o,none:1};if(!(+v.id>0))return null;
-  const L=a=>(Array.isArray(a)?a:[]).slice(0,30).filter(p=>Array.isArray(p)&&p[0]).map(p=>[String(p[0]).slice(0,60),LOGO.test(p[1]||"")?p[1]:""]);
-  return {...o,id:Math.floor(+v.id),link:/^https:\/\/www\.themoviedb\.org\/[^\s"'<>]{1,300}$/.test(v.link||"")?v.link:"",f:L(v.f),fr:L(v.fr),r:L(v.r),b:L(v.b)}};
+  return {id:Math.floor(+v.id),name:str(v.name,200),net:str(v.net,80),st:str(v.st,30),pr:isDay(v.pr)?v.pr:"",en:isDay(v.en)?v.en:"",gen:(Array.isArray(v.gen)?v.gen:[]).slice(0,8).map(g=>str(g,40)),sum:str(v.sum,3000),rt:Math.min(999,Math.max(0,Math.floor(+v.rt||0))),img:IMGHOST.test(v.img||"")?v.img:"",web:str(v.web,80),nw:str(v.nw,80),nwc:/^[A-Z]{2}$/.test(v.nwc||"")?v.nwc:"",site:/^https?:\/\/[^\s"'<>]{3,300}$/.test(v.site||"")?v.site:"",v:+v.v||0,e,at:+v.at||0}};
 const IMGHOST=/^https:\/\/(upload\.wikimedia\.org|static\.tvmaze\.com)\/[^\s"'<>]{1,500}$/;
 const cleanPi=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};
   if(v.own)return {...o,own:1,b:1,off:1};if(v.none)return {...o,none:1,...(v.off?{off:1}:{})};
@@ -58,7 +52,6 @@ const clean=o=>({
   w:cleanW(o.w),sl:cleanSl(o.sl),
   rd:/^\d{4}(-\d{2}-\d{2})?$/.test(o.rd||"")?o.rd:"",ry:+o.ry>0?+o.ry:0, /* release date or year; when it was last looked for */
   im:/^tt\d{5,10}$/.test(o.im||"")?o.im:"",
-  wp:cleanWp(o.wp),
   tv:cleanTv(o.tv),
   pi:cleanPi(o.pi),
   at:+o.at||Date.now(),
@@ -245,7 +238,7 @@ async function tvGet(path,tries=0){
 }
 function tvFrom(j){
   const e={};for(const ep of (j._embedded&&j._embedded.episodes)||[]){if(!(ep&&ep.season>=0&&ep.number>0))continue;e[epKey(ep.season,ep.number)]=[String(ep.name||"").slice(0,150),/^\d{4}-\d{2}-\d{2}$/.test(ep.airdate)?ep.airdate:""]}
-  return {id:j.id,name:j.name,net:(j.network&&j.network.name)||(j.webChannel&&j.webChannel.name)||"",st:j.status||"",pr:j.premiered||"",en:j.ended||"",gen:j.genres||[],sum:plain(j.summary),rt:j.averageRuntime||j.runtime||0,img:(j.image&&(j.image.medium||j.image.original))||"",imdb:(j.externals&&j.externals.imdb)||"",e,at:Date.now()};
+  return {id:j.id,name:j.name,net:(j.network&&j.network.name)||(j.webChannel&&j.webChannel.name)||"",st:j.status||"",pr:j.premiered||"",en:j.ended||"",gen:j.genres||[],sum:plain(j.summary),rt:j.averageRuntime||j.runtime||0,img:(j.image&&(j.image.medium||j.image.original))||"",web:(j.webChannel&&j.webChannel.name)||"",nw:(j.network&&j.network.name)||"",nwc:(j.network&&j.network.country&&j.network.country.code)||"",site:j.officialSite||"",v:2,e,at:Date.now()};
 }
 const tvLoad=async tid=>{const j=await tvGet("/shows/"+(+tid)+"?embed=episodes");return j&&tvFrom(j)};
 const nameKey=s=>String(s||"").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g,"").replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();
@@ -265,7 +258,7 @@ async function fetchTv(id,pick){
   if(wantInfo(id,y))queuePosters([id],eid===id);
 }
 const tvQ=[];let tvBusy=false,tvErr="";
-const stale=x=>x.type==="show"&&(!x.tv||(x.tv.none?Date.now()-x.tv.at>7*864e5:x.tv.st!=="Ended"&&Date.now()-x.tv.at>2*864e5));
+const stale=x=>x.type==="show"&&(!x.tv||(x.tv.none?Date.now()-x.tv.at>7*864e5:(x.tv.v<2||x.tv.st!=="Ended"&&Date.now()-x.tv.at>2*864e5)));
 function queueTv(ids,front){for(const id of ids){const i=tvQ.indexOf(id);if(i>=0)tvQ.splice(i,1);front?tvQ.unshift(id):tvQ.push(id)}if(!tvBusy)runTv()}
 async function runTv(){
   tvBusy=true;tvErr="";
@@ -454,7 +447,7 @@ async function applyFormPoster(id,x,old){
 /* -- Episodes screen -- */
 let eid=null,openS=new Set(),eSearch=null;
 function openEps(id){eid=id;eSearch=null;const x=items.get(id),p=progress(x);openS=new Set([p.next?p.next[0]:p.up?p.up[0]:p.ss.length?p.ss[p.ss.length-1][0]:1]);drawEps();$("edlg").showModal();
-  if(stale(x))queueTv([id],true);ensureWp(id)}
+  if(stale(x))queueTv([id],true)}
 function drawEps(){
   /* let a half-edited box finish its own change before it is redrawn */
   const fa=document.activeElement;if(fa&&$("eseas").contains(fa))fa.blur();
@@ -470,7 +463,7 @@ function drawEps(){
     :`<p class="src">${tvErr==="offline"?"Offline: episodes will be looked up when you're online.":tvErr?"Couldn't reach TVmaze. ":""}<button class="lnk" type="button" data-tv="refresh">Look up episodes</button></p>`;
   if(eSearch)$("einfo").innerHTML+=`<div class="tvs"><div class="row"><input id="eq" value="${esc(eSearch.q)}" aria-label="Show name" autocomplete="off"><button class="btn" type="button" data-tv="go">Search</button></div>${eSearch.busy?'<p class="src">Searching…</p>':eSearch.err?`<p class="src">${esc(eSearch.err)}</p>`:eSearch.res?eSearch.res.length?eSearch.res.map(s=>`<button class="pick" type="button" data-pick="${+s.id}"><b>${esc(s.name)}</b><small>${esc([s.premiered?s.premiered.slice(0,4):"",(s.network&&s.network.name)||(s.webChannel&&s.webChannel.name)||"",s.status].filter(Boolean).join(" · "))}</small></button>`).join(""):'<p class="src">No shows found.</p>':""}</div>`;
   $("eprog").textContent=(p.tot?p.seen+" of "+p.tot+" episodes watched":tv?"No episodes have aired yet.":"No episodes yet.")+" · "+ST[x.st]+(p.up&&p.up[2]?" · "+epName(p.up[0],p.up[1])+" airs "+nice(p.up[2]):"");
-  $("epb").max=p.tot||1;$("epb").value=p.seen;drawWp();
+  $("epb").max=p.tot||1;$("epb").value=p.seen;drawWp(x,tv);
   $("enext").innerHTML=p.next?`<button class="btn pri" type="button" data-mk="${epKey(...p.next)}">✓ Watched ${epName(...p.next)}${epInfo(x,epKey(...p.next))&&epInfo(x,epKey(...p.next))[0]?" · "+esc(epInfo(x,epKey(...p.next))[0]):""}</button>`
     :last&&!tv&&!busy?`<span class="src">All listed episodes watched. If more are out:</span><button class="btn" type="button" data-mk="${epKey(last[0],last[1]+1)}">✓ ${epName(last[0],last[1]+1)}</button><button class="btn" type="button" data-mk="${epKey(last[0]+1,1)}">✓ ${epName(last[0]+1,1)}</button>`:"";
   $("eseas").innerHTML=seasonsOf(x).map(([a,n])=>{let c=0,av=0;const eps=[];
@@ -501,7 +494,7 @@ $("edlg").addEventListener("click",async e=>{const b=e.target.closest("button");
   else if(d.pick){eSearch=null;const old=items.get(id);
     /* a different show: forget the old episode list (your ticks stay) */
     const y=clean({...old,tv:{id:+d.pick,none:0,at:0,e:{}}});items.set(id,y);await put(id,y);
-    try{await fetchTv(id,+d.pick)}catch(err){toast("Couldn't reach TVmaze")}drawEps();ensureWp(id,true)}
+    try{await fetchTv(id,+d.pick)}catch(err){toast("Couldn't reach TVmaze")}drawEps()}
 });
 $("einfo").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.id==="eq"){e.preventDefault();const q=e.target.value.trim();if(q)tvSearch(q)}});
 $("eseas").addEventListener("change",e=>{const t=e.target,d=t.dataset;
@@ -1024,7 +1017,7 @@ $("cgo").onclick=async()=>{
     for(const r of gone){const{id,...x}=r;items.set(id,x)}importLog=log;metaSet("imports",importLog).catch(()=>{});render();showBackup();
   },12000);
 };
-$("set").onclick=()=>{showWpSettings();showBackup();drawImports();showPosterStats();showDupCount();$("sdlg").showModal()};
+$("set").onclick=()=>{showBackup();drawImports();showPosterStats();showDupCount();$("sdlg").showModal()};
 $("sx").onclick=()=>$("sdlg").close();
 $("imp").onclick=()=>{$("sdlg").close();imp=null;$("iupd").checked=false;$("ipaste").value="";$("ierr").classList.add("hide");$("is2").classList.add("hide");$("is1").classList.remove("hide");$("idlg").showModal()};
 $("ix").onclick=()=>$("idlg").close();
@@ -1074,75 +1067,23 @@ $("igo").onclick=async()=>{
   });
 };
 
-/* ---- where to watch: TMDB (data by JustWatch), only for shows you open ---- */
-let wKey="",wCC="",wErr="";const wBusy=new Set();
-const WCC=["US","CA","GB","IE","AU","NZ","DE","AT","CH","FR","BE","NL","LU","ES","PT","IT","SE","NO","DK","FI","IS","PL","CZ","HU","RO","GR","TR","IL","AE","SA","IN","JP","KR","TW","HK","SG","MY","PH","ID","TH","ZA","NG","BR","MX","AR","CL","CO","PE"];
+/* ---- where to watch: the streaming service or TV network TVmaze lists for the show ---- */
 const ccName=c=>{try{return new Intl.DisplayNames([navigator.language||"en"],{type:"region"}).of(c)}catch(e){return c}};
-const defCC=()=>{const m=(navigator.language||"").match(/-([a-z]{2})\b/i),c=m?m[1].toUpperCase():"US";return WCC.includes(c)?c:"US"};
-const keyKind=k=>/^[a-f0-9]{32}$/i.test(k)?"v3":/^eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(k)?"v4":"";
-async function tmdb(path,key=wKey){
-  const v4=keyKind(key)==="v4";
-  const u="https://api.themoviedb.org/3"+path+(v4?"":(path.includes("?")?"&":"?")+"api_key="+encodeURIComponent(key));
-  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),15000);
-  try{const r=await fetch(u,{headers:v4?{Authorization:"Bearer "+key,Accept:"application/json"}:{Accept:"application/json"},signal:ctl.signal,credentials:"omit",referrerPolicy:"no-referrer"});
-    if(r.status===401)throw new Error("badkey");if(!r.ok)throw new Error("http");return await r.json()}
-  finally{clearTimeout(tm)}}
-async function tmdbId(x){
-  if(x.wp&&x.wp.id)return x.wp.id;
-  const im=x.im||(x.tv&&x.tv.imdb)||"";
-  if(im){const j=await tmdb("/find/"+im+"?external_source=imdb_id");const r=j&&j.tv_results&&j.tv_results[0];if(r&&r.id)return r.id}
-  const yr=((x.tv&&x.tv.pr)||x.rd||"").slice(0,4),name=(x.tv&&x.tv.name)||x.t;
-  let j=await tmdb("/search/tv?query="+encodeURIComponent(name)+(yr?"&first_air_date_year="+yr:""));
-  if(!(j&&j.results&&j.results.length)&&yr)j=await tmdb("/search/tv?query="+encodeURIComponent(name));
-  const r=j&&j.results&&j.results[0];return r&&r.id?r.id:0}
-const wpStale=x=>!x.wp||x.wp.c!==wCC||Date.now()-x.wp.at>3*864e5;
-async function ensureWp(id,force){
-  const x=items.get(id);if(!x||x.type!=="show"||!wKey||wBusy.has(id))return;
-  if(!force&&!wpStale(x))return;
-  if(!navigator.onLine){wErr="offline";if(eid===id)drawWp();return}
-  wBusy.add(id);wErr="";if(eid===id)drawWp();
-  try{const tid=await tmdbId(force?{...x,wp:null}:x);let wp;
-    if(!tid)wp={c:wCC,at:Date.now(),none:1};
-    else{const j=await tmdb("/tv/"+tid+"/watch/providers"),res=(j&&j.results&&j.results[wCC])||{};
-      const L=a=>(a||[]).slice().sort((p,q)=>(p.display_priority||0)-(q.display_priority||0)).map(p=>[p.provider_name,p.logo_path]);
-      wp={id:tid,c:wCC,at:Date.now(),link:res.link||"",f:L(res.flatrate),fr:L((res.free||[]).concat(res.ads||[])),r:L(res.rent),b:L(res.buy)}}
-    const cur=items.get(id);if(cur){const y=clean({...cur,wp});items.set(id,y);await put(id,y)}}
-  catch(e){wErr=e.message==="badkey"?"badkey":navigator.onLine?"failed":"offline"}
-  finally{wBusy.delete(id);if(eid===id&&$("edlg").open)drawWp()}}
-function drawWp(){
-  const x=items.get(eid),el=$("ewp");if(!x||x.type!=="show"){el.innerHTML="";return}
-  const head='<h3>Where to watch</h3>';
-  if(!wKey){el.innerHTML=head+'<p class="src">Add a free TMDB key in <button class="lnk" type="button" data-wp="set">Settings → Where to watch</button> to see where this streams.</p>';return}
-  const wp=x.wp&&x.wp.c===wCC?x.wp:null,busy=wBusy.has(eid);
-  const err=wErr==="badkey"?'TMDB didn\'t accept your key. Check it in <button class="lnk" type="button" data-wp="set">Settings</button>.':wErr==="offline"?"You're offline.":wErr?"Couldn't reach TMDB.":"";
-  if(!wp){el.innerHTML=head+`<p class="src">${busy?"Finding where to watch in "+esc(ccName(wCC))+"…":esc(err)+' <button class="lnk" type="button" data-wp="refresh">Look up</button>'}</p>`;return}
-  if(wp.none){el.innerHTML=head+`<p class="src">TMDB didn't find this show. ${err} <button class="lnk" type="button" data-wp="refresh">Try again</button></p>`;return}
-  const chip=p=>`<span class="wpc">${p[1]?`<img src="https://image.tmdb.org/t/p/w92${esc(p[1])}" alt="">`:""}${esc(p[0])}</span>`;
-  const grp=(t,a)=>a.length?`<div class="wpr"><small>${t}</small><div class="wpg">${a.map(chip).join("")}</div></div>`:"";
-  const any=wp.f.length+wp.fr.length+wp.r.length+wp.b.length;
-  el.innerHTML=head+(any?grp("Stream",wp.f)+grp("Free",wp.fr)+grp("Rent",wp.r)+grp("Buy",wp.b):`<p class="src">Not streaming, rentable or for sale in ${esc(ccName(wCC))} right now.</p>`)
-    +`<p class="src">${esc(ccName(wCC))} · from TMDB, data by JustWatch · updated ${esc(nice(new Date(wp.at).toISOString().slice(0,10)))}${busy?" · checking…":""} ${err?esc(err)+" ":""}<button class="lnk" type="button" data-wp="refresh">Refresh</button>${wp.link?` · <a class="lnk" href="${esc(wp.link)}" target="_blank" rel="noopener noreferrer">More on TMDB</a>`:""}</p>`}
-$("ewp").addEventListener("click",e=>{const b=e.target.closest("[data-wp]");if(!b)return;
-  if(b.dataset.wp==="refresh")ensureWp(eid,true);
-  else if(b.dataset.wp==="set"){$("edlg").close();$("set").click();setTimeout(()=>$("wkey").focus(),100)}});
-function showWpSettings(){$("wcc").innerHTML=WCC.map(c=>`<option value="${c}">${esc(ccName(c))}</option>`).join("");$("wcc").value=wCC;
-  $("wkey").value=wKey;$("wclr").classList.toggle("hide",!wKey);$("wstat").textContent=wKey?"Key saved on this phone.":"No key yet."}
-$("wsave").onclick=async()=>{const k=$("wkey").value.trim(),c=$("wcc").value;
-  if(k&&!keyKind(k)){$("wstat").textContent="That doesn't look like a TMDB API key (32 letters and numbers) or read access token (a long code starting eyJ).";return}
-  let note="";
-  if(k&&k!==wKey&&navigator.onLine){$("wstat").textContent="Checking the key…";
-    try{await tmdb("/configuration",k)}catch(e){if(e.message==="badkey"){$("wstat").textContent="TMDB didn't accept that key.";return}note=" Couldn't reach TMDB to check it."}}
-  const changed=k!==wKey||c!==wCC;wKey=k;wCC=c;
-  try{await metaSet("tmdbKey",wKey);await metaSet("tmdbCC",wCC)}catch(e){$("wstat").textContent="Could not save on this device";return}
-  showWpSettings();$("wstat").textContent=(wKey?"Saved.":"Saved. Add a key to see where shows stream.")+note;if(changed)wErr=""};
-$("wclr").onclick=async()=>{wKey="";$("wkey").value="";try{await metaSet("tmdbKey","")}catch(e){}showWpSettings();$("wstat").textContent="Key removed from this phone."};
+function drawWp(x,tv){
+  const el=$("ewp");if(!tv){el.innerHTML="";return}
+  const rows=[];
+  if(tv.v>=2){if(tv.web)rows.push(["Streaming on",tv.web]);if(tv.nw)rows.push(["TV network",tv.nw+(tv.nwc?" · "+ccName(tv.nwc):"")])}
+  else if(tv.net)rows.push(["Released on",tv.net]);
+  let site="";try{if(tv.site){const u=new URL(tv.site);if(/^https?:$/.test(u.protocol))site=u.href}}catch(e){}
+  el.innerHTML='<h3>Where to watch</h3>'+(rows.length?rows.map(r=>`<div class="wpr"><small>${esc(r[0])}</small><div class="wpg"><span class="wpc">${esc(r[1])}</span></div></div>`).join(""):'<p class="src">TVmaze doesn\'t list a network or streaming service for this show.</p>')
+    +`<p class="src">From TVmaze: where the show was first released. It may also stream elsewhere in your country.${tv.v<2?" Updating details…":""}${site?` · <a class="lnk" href="${esc(site)}" target="_blank" rel="noopener noreferrer">Official site</a>`:""}</p>`}
 
 (async()=>{
   try{
     idb=await openDb();
-    wKey=String(await metaGet("tmdbKey").catch(()=>"")||"");wCC=String(await metaGet("tmdbCC").catch(()=>"")||"");if(!WCC.includes(wCC))wCC=defCC();
+    tx("meta","readwrite",s=>{s.delete("tmdbKey");s.delete("tmdbCC")}).catch(()=>{}); /* from the TMDB version (v55), now removed */
     const old=[];
-    for(const r of await dbAll()){const{id,...x}=r;const c=clean(x);items.set(id,c);if(!("s" in r)||"r" in r||(c.s5&&!r.s5)||c.s!==r.s)old.push({id,...c})}
+    for(const r of await dbAll()){const{id,...x}=r;const c=clean(x);items.set(id,c);if(!("s" in r)||"r" in r||(c.s5&&!r.s5)||c.s!==r.s||"wp" in r)old.push({id,...c})}
     if(old.length)dbPutMany(old).catch(()=>{}); /* save star ratings converted to 1–10 */
     ready=true;$("add").disabled=false;render();showBackup();
     finishCaughtUp();queueStale();document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()}});window.addEventListener("online",()=>{if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()});
