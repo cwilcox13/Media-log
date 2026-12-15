@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="58";
+const VERSION="59";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -1075,15 +1075,35 @@ $("igo").onclick=async()=>{
   });
 };
 
+/* ---- a tap on a service opens a search for the title there (TMDB gives no direct links) ---- */
+const SVC=[
+  [/amazon channel/,q=>"https://www.primevideo.com/search?phrase="+q], /* channels play inside the Prime Video or Apple TV app */
+  [/apple tv channel/,q=>"https://tv.apple.com/search?term="+q],
+  [/netflix/,q=>"https://www.netflix.com/search?q="+q],
+  [/disney/,q=>"https://www.disneyplus.com/search?q="+q],
+  [/hulu/,q=>"https://www.hulu.com/search?q="+q],
+  [/\bhbo\b|^max\b/,q=>"https://play.max.com/search?q="+q],
+  [/amazon|prime video/,q=>"https://www.primevideo.com/search?phrase="+q],
+  [/apple tv/,q=>"https://tv.apple.com/search?term="+q],
+  [/peacock/,q=>"https://www.peacocktv.com/search?q="+q],
+  [/paramount/,q=>"https://www.paramountplus.com/search/?q="+q],
+  [/youtube/,q=>"https://www.youtube.com/results?search_query="+q],
+  [/google play/,q=>"https://play.google.com/store/search?c=movies&q="+q],
+  [/crunchyroll/,q=>"https://www.crunchyroll.com/search?q="+q],
+  [/tubi/,q=>"https://tubitv.com/search/"+q]];
+const svcUrl=(name,title)=>{const n=String(name).toLowerCase();for(const [re,f] of SVC)if(re.test(n))return f(encodeURIComponent(title));return ""};
+const svcChip=(name,title,inner,fallback)=>{const u=svcUrl(name,title)||fallback||"";
+  return u?`<a class="wpc" href="${esc(u)}" target="_blank" rel="noopener noreferrer" aria-label="${esc((svcUrl(name,title)?"Search "+name+" for ":"Where to watch ")+title)}">${inner}<span class="go" aria-hidden="true">↗</span></a>`:`<span class="wpc">${inner}</span>`};
+
 /* ---- first released on: the streaming service or TV network TVmaze lists for the show ---- */
 const ccName=c=>{try{return new Intl.DisplayNames([navigator.language||"en"],{type:"region"}).of(c)}catch(e){return c}};
 function drawWp(x,tv){
   const el=$("ewp");if(!tv){el.innerHTML="";return}
   const rows=[];
-  if(tv.v>=2){if(tv.web)rows.push(["Streaming on",tv.web]);if(tv.nw)rows.push(["TV network",tv.nw+(tv.nwc?" · "+ccName(tv.nwc):"")])}
+  if(tv.v>=2){if(tv.web)rows.push(["Streaming on",tv.web,1]);if(tv.nw)rows.push(["TV network",tv.nw+(tv.nwc?" · "+ccName(tv.nwc):"")])}
   else if(tv.net)rows.push(["Released on",tv.net]);
   let site="";try{if(tv.site){const u=new URL(tv.site);if(/^https?:$/.test(u.protocol))site=u.href}}catch(e){}
-  el.innerHTML='<h3>'+(wKey?'First released on':'Where to watch')+'</h3>'+(rows.length?rows.map(r=>`<div class="wpr"><small>${esc(r[0])}</small><div class="wpg"><span class="wpc">${esc(r[1])}</span></div></div>`).join(""):'<p class="src">TVmaze doesn\'t list a network or streaming service for this show.</p>')
+  el.innerHTML='<h3>'+(wKey?'First released on':'Where to watch')+'</h3>'+(rows.length?rows.map(r=>`<div class="wpr"><small>${esc(r[0])}</small><div class="wpg">${r[2]?svcChip(r[1],x.t,esc(r[1])):`<span class="wpc">${esc(r[1])}</span>`}</div></div>`).join(""):'<p class="src">TVmaze doesn\'t list a network or streaming service for this show.</p>')
     +`<p class="src">From TVmaze: where the show was first released.${wKey?"":" It may also stream elsewhere in your country."}${tv.v<2?" Updating details…":""}${site?` · <a class="lnk" href="${esc(site)}" target="_blank" rel="noopener noreferrer">Official site</a>`:""}</p>`}
 
 /* ---- where to watch: TMDB (data by JustWatch), only for shows you open ---- */
@@ -1131,7 +1151,7 @@ function drawTm(id=eid,el=$("etm")){
   const err=wErr==="badkey"?'TMDB didn\'t accept your key. Check it in <button class="lnk" type="button" data-wp="set">Settings</button>.':wErr==="offline"?"You're offline.":wErr?"Couldn't reach TMDB.":"";
   if(!wp){el.innerHTML=head+`<p class="src">${busy?"Finding where to watch in "+esc(ccName(wCC))+"…":esc(err)+' <button class="lnk" type="button" data-wp="refresh">Look up</button>'}</p>`;return}
   if(wp.none){el.innerHTML=head+`<p class="src">TMDB didn't find this ${x.type==="film"?"movie":"show"}. ${err} <button class="lnk" type="button" data-wp="refresh">Try again</button></p>`;return}
-  const chip=p=>`<span class="wpc">${p[1]?`<img src="https://image.tmdb.org/t/p/w92${esc(p[1])}" alt="">`:""}${esc(p[0])}</span>`;
+  const chip=p=>svcChip(p[0],x.t,`${p[1]?`<img src="https://image.tmdb.org/t/p/w92${esc(p[1])}" alt="">`:""}${esc(p[0])}`,wp.link);
   const grp=(t,a)=>a.length?`<div class="wpr"><small>${t}</small><div class="wpg">${a.map(chip).join("")}</div></div>`:"";
   const any=wp.f.length+wp.fr.length+wp.r.length+wp.b.length;
   el.innerHTML=head+(any?grp("Stream",wp.f)+grp("Free",wp.fr)+grp("Rent",wp.r)+grp("Buy",wp.b):`<p class="src">Not streaming, rentable or for sale in ${esc(ccName(wCC))} right now.</p>`)
