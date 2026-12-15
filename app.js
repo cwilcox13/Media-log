@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="70";
+const VERSION="71";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -162,8 +162,8 @@ function render(){
   const keep=new Map();for(const im of $("list").querySelectorAll(".tag img"))keep.set(im.getAttribute("src"),im);
   $("list").innerHTML=a.slice(0,shown).map(([id,x])=>{const T=TYPES.find(t=>t[0]===x.type),tv=tvBits(id,x);return `${head(x)}<div class="item" data-id="${esc(id)}" tabindex="0" role="button"><div class="sw">
     ${posterOf(id,x)?`<div class="tag poster" aria-hidden="true"><img src="${esc(posterOf(id,x))}" alt=""></div>`:`<div class="tag" aria-hidden="true">${T[2]}</div>`}<h2>${esc(x.t)}</h2>
-    <div class="meta">${(""+(rel(x)?" · "+esc(rel(x).slice(0,4)):"")+(x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):"")+" · "+ST[x.st]+(x.pf?" · "+esc(x.pf):"")).replace(/^ · /,"")}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""}${tv[0]}${x.st==="done"&&!x.s?`<button class="nx" type="button" data-rate="${esc(id)}">Rate</button>`:""} ${x.s?`<span class="score" aria-label="Rated ${score(x.s)} out of 10">${score(x.s)}</span>`:""}</div>
-    ${x.st==="want"&&!/data-nx=/.test(tv[1])?`<button class="nx" type="button" data-start="${esc(id)}" aria-label="Start ${esc(x.t)}">▶ Start</button>`:x.st==="doing"&&x.type!=="show"?`<button class="nx" type="button" data-fin="${esc(id)}" aria-label="Mark ${esc(x.t)} finished">✓ Finished</button>`:""}${tv[1]}${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div><button class="sdel" type="button" data-del="${esc(id)}" tabindex="-1">Delete</button></div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
+    <div class="meta">${(""+(rel(x)?" · "+esc(rel(x).slice(0,4)):"")+(x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):"")+" · "+ST[x.st]+(x.pf?" · "+esc(x.pf):"")).replace(/^ · /,"")}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""}${tv[0]}</div>
+    ${(r=>r?`<div class="side">${r}</div>`:"")((tv[2]||"")+`${x.st==="want"&&!tv[2]?`<button class="nx" type="button" data-start="${esc(id)}" aria-label="Start ${esc(x.t)}">▶ Start</button>`:x.st==="doing"&&x.type!=="show"?`<button class="nx" type="button" data-fin="${esc(id)}" aria-label="Mark ${esc(x.t)} finished">✓ Finished</button>`:""}${x.s?`<span class="nx score" aria-label="Rated ${score(x.s)}${outOf(x.type)}">${score(x.s)}</span>`:x.st==="done"?`<button class="nx" type="button" data-rate="${esc(id)}">Rate</button>`:""}`)}${tv[1]}${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div><button class="sdel" type="button" data-del="${esc(id)}" tabindex="-1">Delete</button></div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
   for(const im of $("list").querySelectorAll(".tag img")){const o=keep.get(im.getAttribute("src"));if(o&&o!==im){keep.delete(im.getAttribute("src"));im.replaceWith(o)}}
   if(moreObs){moreObs.disconnect();if($("more"))moreObs.observe($("more"))}
   /* the numbers describe what's on screen: this tab and category (or search) */
@@ -281,7 +281,7 @@ function tvBits(id,x){
   const nx=x.st==="drop"||x.st==="done"&&!p.next?"":p.next?`<button class="nx" type="button" data-nx="${esc(id)}" aria-label="Mark ${epName(...p.next)} watched">✓ ${epName(...p.next)}</button>`:`<span class="caught">Caught up${upTxt?" · "+esc(upTxt):""}</span>`;
   const lf=/^left/.test($("so").value)&&p.tot>p.seen?` · ${p.tot-p.seen} left`:"";
   const btn=/^<button/.test(nx);
-  return [` · ${p.seen}/${p.tot} episodes${lf}${btn?"":nx}`,(btn?nx:"")+`<progress max="${p.tot}" value="${p.seen}" aria-label="${p.seen} of ${p.tot} episodes watched"></progress>`];
+  return [` · ${p.seen}/${p.tot} episodes${lf}${btn?"":nx}`,`<progress max="${p.tot}" value="${p.seen}" aria-label="${p.seen} of ${p.tot} episodes watched"></progress>`,btn?nx:""];
 }
 
 /* -- TVmaze -- */

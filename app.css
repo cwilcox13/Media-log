@@ -164,8 +164,11 @@ a.wpc .go{color:var(--mut);font-size:13px;margin-left:6px}
 a.wpc:active{transform:translateY(1px)}
 .wpc .lang{color:var(--mut);font-size:12px;margin-left:5px}
 /* the next-episode button sits in its own column on the right, centred on the row */
-.item .sw:has(>.nx){grid-template-columns:auto minmax(0,1fr) auto}
-.item .sw:has(>.nx)>h2,.item .sw:has(>.nx)>.meta,.item .sw:has(>.nx)>.note,.item .sw:has(>.nx)>progress{grid-column:2}
-.item .sw>.nx{grid-column:3;grid-row:1/span 3;align-self:center;margin:0 4px 0 4px;white-space:nowrap}
+.item .sw:has(>.side){grid-template-columns:auto minmax(0,1fr) auto}
+.item .sw:has(>.side)>h2,.item .sw:has(>.side)>.meta,.item .sw:has(>.side)>.note,.item .sw:has(>.side)>progress{grid-column:2}
+.item .sw>.side{grid-column:3;grid-row:1/span 3;align-self:center;display:flex;flex-direction:column;align-items:stretch;gap:6px;margin:0 4px}
+.side .nx{margin:0;white-space:nowrap;min-width:72px}
 .pfopts{display:flex;flex-wrap:wrap;gap:8px}
 .pfopts .chip{font-size:15px}
+/* the rating sits on the right like the buttons, at the same size */
+.side .nx.score{background:var(--accg);color:var(--acci);box-shadow:0 2px 5px #0008;font-weight:700;display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 12px;border:0;font-size:16px;cursor:default}
