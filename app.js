@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="67";
+const VERSION="68";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -62,7 +62,7 @@ const clean=o=>({
     if(five(t))return {s:o.s5?to5(v):to5(v/2),s5:1};
     return {s:fit(o.s5?v*2:v,t)}})(),
   c:String(o.c||"").slice(0,120),
-  pf:PLAT[o.type]?String(o.pf||"").trim().slice(0,60):"",
+  pf:PLAT[o.type]?(v=>o.type==="game"&&/^PC( \(Steam\))?$/i.test(v)?"Steam":v)(String(o.pf||"").trim().slice(0,60)):"",
   se:String(o.se||"").trim().slice(0,150),
   sn:String(o.sn??"").trim().slice(0,12),
   ib:/^[\w-]{1,64}$/.test(o.ib||"")?o.ib:"", /* which import created it, if any */
@@ -240,8 +240,8 @@ const watch=(k,d)=>y=>{y.w[k]=d;if(y.st==="want")y.st="doing";autoFinish(y)};
 const PLAT={
   book:{q:"Reading on",verb:"reading",o:["Print","Kindle","Apple Books","Kobo","Google Play Books","Libby","Audible","Library book"]},
   manga:{q:"Reading on",verb:"reading",o:["Print","MANGA Plus","VIZ / Shonen Jump","K MANGA","Azuki","Webtoon","BookWalker","Kindle","Comikey"]},
-  game:{q:"Playing on",verb:"playing",o:["Nintendo Switch 2","Nintendo Switch","PlayStation 5","PlayStation 4","Xbox Series X|S","Xbox One","PC (Steam)","PC","Steam Deck","iPhone / iPad","Android","Mac"]}};
-const GMAP=[[/^microsoft windows$|^windows$/i,"PC"],[/^macos$|^mac os/i,"Mac"],[/^ios$|^ipados$/i,"iPhone / iPad"],[/^xbox series/i,"Xbox Series X|S"],[/^nintendo switch 2$/i,"Nintendo Switch 2"]];
+  game:{q:"Playing on",verb:"playing",o:["Nintendo Switch 2","Nintendo Switch","PlayStation 5","PlayStation 4","Xbox Series X|S","Xbox One","Steam","Steam Deck","iPhone / iPad","Android","Mac"]}};
+const GMAP=[[/^microsoft windows$|^windows$|^pc$/i,"Steam"],[/^macos$|^mac os/i,"Mac"],[/^ios$|^ipados$/i,"iPhone / iPad"],[/^xbox series/i,"Xbox Series X|S"],[/^nintendo switch 2$/i,"Nintendo Switch 2"]];
 function platOpts(id,t){const P=PLAT[t];if(!P)return [];const x=id&&items.get(id),seen=new Set(),out=[];
   const add=v=>{v=String(v||"").trim();const k=v.toLowerCase();if(v&&!seen.has(k)){seen.add(k);out.push(v)}};
   /* what the game is actually on, and where the manga is published, come first */
