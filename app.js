@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="60";
+const VERSION="61";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -42,6 +42,10 @@ const cleanWp=v=>{if(!v||typeof v!=="object"||!/^[A-Z]{2}$/.test(v.c||""))return
 const cleanMl=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};if(!(+v.id>0))return null;
   const U=u=>/^https:\/\/[^\s"'<>]{3,400}$/.test(u||"")?u:"";
   return {...o,id:Math.floor(+v.id),url:U(v.url),t:String(v.t||"").slice(0,200),l:(Array.isArray(v.l)?v.l:[]).slice(0,30).filter(x=>Array.isArray(x)&&x[0]&&U(x[1])).map(x=>[String(x[0]).slice(0,60),x[1],String(x[2]||"").slice(0,30),x[3]==="I"?"I":"R"])}};
+/* where to read books (Open Library): work key, how it can be read online (public / borrowable), an Internet Archive id, a lending edition */
+const cleanBk=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};
+  if(!/^\/works\/OL\d+W$/.test(v.key||""))return null;
+  return {...o,key:v.key,t:String(v.t||"").slice(0,200),acc:/^(public|borrowable)$/.test(v.acc)?v.acc:"",ia:/^[\w.-]{1,100}$/.test(v.ia||"")?v.ia:"",le:/^OL\d+M$/.test(v.le||"")?v.le:""}};
 const IMGHOST=/^https:\/\/(upload\.wikimedia\.org|static\.tvmaze\.com)\/[^\s"'<>]{1,500}$/;
 const cleanPi=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};
   if(v.own)return {...o,own:1,b:1,off:1};if(v.none)return {...o,none:1,...(v.off?{off:1}:{})};
@@ -64,6 +68,7 @@ const clean=o=>({
   im:/^tt\d{5,10}$/.test(o.im||"")?o.im:"",
   wp:cleanWp(o.wp),
   ml:cleanMl(o.ml),
+  bk:cleanBk(o.bk),
   tv:cleanTv(o.tv),
   pi:cleanPi(o.pi),
   at:+o.at||Date.now(),
@@ -191,7 +196,7 @@ function openForm(id){
   const x=id?items.get(id):clean({type:OFFER.some(o=>o[0]===ftype)?ftype:last?last.type:"film",st:TABS[tab][0],d:tab==="done"?today():""});
   $("dt").textContent=id?"Edit entry":"Add entry";typeSetByHand=false;
   $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fsn").value=x.sn;$("fd").value=x.d;$("frd").value=x.rd||(x.type==="show"&&x.tv&&x.tv.pr?x.tv.pr.slice(0,4):"");$("fn").value=x.n;rating=x.s;rType=x.type;drawRate();
-  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();$("dlg").showModal();if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
+  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();$("dlg").showModal();if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
 }
 $("add").onclick=()=>openForm(null);
 const openItem=id=>{const x=items.get(id);if(x&&x.type==="show")openEps(id);else openForm(id)};
@@ -556,7 +561,7 @@ $("f").onsubmit=async e=>{
   e.preventDefault();
   const old=edit?items.get(edit):null;
   const x=clean({...(old||{}),t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,s5:five($("fy").value)?1:0,c:$("fc").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,rd:$("frd").value.trim(),n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
-  if(old&&(old.t!==x.t||old.type!==x.type)){x.wp=null;x.ml=null} /* a different title or type: look up where to watch again */
+  if(old&&(old.t!==x.t||old.type!==x.type||old.c!==x.c)){x.wp=null;x.ml=null;x.bk=null} /* a different title or type: look up where to watch again */
   if(!x.t)return;
   const id=edit||newId();
   const look=x.type==="show"&&(!old||old.type!=="show"||!x.tv||(old.t!==x.t&&!x.im));
@@ -1147,7 +1152,7 @@ async function ensureWp(id,force){
     const cur=items.get(id);if(cur){const y=clean({...cur,wp});items.set(id,y);await put(id,y)}}
   catch(e){wErr=e.message==="badkey"?"badkey":navigator.onLine?"failed":"offline"}
   finally{wBusy.delete(id);wpRedraw(id)}}
-function wpRedraw(id){if((items.get(id)||{}).type==="manga")return;if(eid===id&&$("edlg").open)drawTm();if(edit===id&&$("dlg").open)drawTm(id,$("ftm"))}
+function wpRedraw(id){if(/^(manga|book)$/.test((items.get(id)||{}).type))return;if(eid===id&&$("edlg").open)drawTm();if(edit===id&&$("dlg").open)drawTm(id,$("ftm"))}
 function drawTm(id=eid,el=$("etm")){
   const x=items.get(id);if(!x||!WPT[x.type]){el.innerHTML="";return}
   const head='<h3>Where to watch</h3>';
@@ -1163,6 +1168,7 @@ function drawTm(id=eid,el=$("etm")){
     +`<p class="src">${esc(ccName(wCC))} · from TMDB, data by JustWatch · updated ${esc(nice(new Date(wp.at).toISOString().slice(0,10)))}${busy?" · checking…":""} ${err?esc(err)+" ":""}<button class="lnk" type="button" data-wp="refresh">Refresh</button>${wp.link?` · <a class="lnk" href="${esc(wp.link)}" target="_blank" rel="noopener noreferrer">More on TMDB</a>`:""}</p>`}
 for(const [box,dl,cur] of [["etm","edlg",()=>eid],["ftm","dlg",()=>edit]])$(box).addEventListener("click",e=>{const b=e.target.closest("[data-wp]");if(!b)return;
   if(b.dataset.wp==="ml"){ensureMl(cur(),true);return}
+  if(b.dataset.wp==="bk"){ensureBk(cur(),true);return}
   if(b.dataset.wp==="refresh")ensureWp(cur(),true);
   else if(b.dataset.wp==="set"){$(dl).close();$("set").click();setTimeout(()=>$("wkey").focus(),100)}});
 function showWpSettings(){$("wcc").innerHTML=WCC.map(c=>`<option value="${c}">${esc(ccName(c))}</option>`).join("");$("wcc").value=wCC;
@@ -1212,6 +1218,39 @@ function drawMl(id){
   const grp=(t,a)=>a.length?`<div class="wpr"><small>${t}</small><div class="wpg">${a.map(chip).join("")}</div></div>`:"";
   el.innerHTML=head+(rd.length||inf.length?grp("Read on",rd)+grp("Official sites",inf):'<p class="src">AniList doesn\'t list an official place to read this.</p>')
     +`<p class="src">From AniList${ml.t&&nameKey(ml.t)!==nameKey(x.t)?" (matched as “"+esc(ml.t)+"”)":""} · updated ${esc(nice(new Date(ml.at).toISOString().slice(0,10)))}${busy?" · checking…":""} ${err?esc(err)+" ":""}<button class="lnk" type="button" data-wp="ml">Refresh</button>${ml.url?` · <a class="lnk" href="${esc(ml.url)}" target="_blank" rel="noopener noreferrer">AniList page</a>`:""}</p>`}
+
+/* ---- where to read books: Open Library for free reading or borrowing, plus store searches ---- */
+let bErr="";const bBusy=new Set();
+const BSTORE=[["Kindle",q=>"https://www.amazon.com/s?i=digital-text&k="+q],["Apple Books",q=>"https://books.apple.com/us/search?term="+q],["Kobo",q=>"https://www.kobo.com/search?query="+q],
+  ["Google Play Books",q=>"https://play.google.com/store/search?c=books&q="+q],["Libby / OverDrive (library)",q=>"https://www.overdrive.com/search?q="+q],["Audible",q=>"https://www.audible.com/search?keywords="+q]];
+const bkStale=x=>!x.bk||Date.now()-x.bk.at>30*864e5;
+async function ensureBk(id,force){
+  const x=items.get(id);if(!x||x.type!=="book"||bBusy.has(id))return;
+  if(!force&&!bkStale(x))return;
+  if(!navigator.onLine){bErr="offline";if(edit===id&&$("dlg").open)drawBk(id);return}
+  bBusy.add(id);bErr="";if(edit===id&&$("dlg").open)drawBk(id);
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),15000);
+  try{const u="https://openlibrary.org/search.json?limit=5&fields=key,title,author_name,ebook_access,ia,lending_edition_s&title="+encodeURIComponent(x.t)+(x.c?"&author="+encodeURIComponent(x.c):"");
+    const r=await fetch(u,{signal:ctl.signal,credentials:"omit",referrerPolicy:"no-referrer"});if(!r.ok)throw new Error("http");const j=await r.json();
+    const docs=(j&&j.docs)||[],want=nameKey(x.t);
+    const d=docs.find(d=>nameKey(d.title)===want&&(d.ebook_access==="public"||d.ebook_access==="borrowable"))||docs.find(d=>nameKey(d.title)===want)||docs[0];
+    const bk=d?{at:Date.now(),key:d.key,t:d.title||"",acc:d.ebook_access||"",ia:(d.ia||[])[0]||"",le:d.lending_edition_s||""}:{at:Date.now(),none:1};
+    const cur=items.get(id);if(cur){const y=clean({...cur,bk});items.set(id,y);await put(id,y)}}
+  catch(e){bErr=navigator.onLine?"failed":"offline"}
+  finally{clearTimeout(tm);bBusy.delete(id);if(edit===id&&$("dlg").open)drawBk(id)}}
+function drawBk(id){
+  const x=items.get(id),el=$("ftm");if(!x||x.type!=="book"){el.innerHTML="";return}
+  const bk=x.bk,busy=bBusy.has(id),q=encodeURIComponent((x.t+" "+(x.c||"")).trim());
+  const a=(t,u,sub)=>`<a class="wpc" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}${sub?` <small class="lang">${esc(sub)}</small>`:""}<span class="go" aria-hidden="true">↗</span></a>`;
+  const err=bErr==="offline"?"You're offline.":bErr?"Couldn't reach Open Library.":"";
+  let free="";
+  if(!bk)free=`<p class="src">${busy?"Checking Open Library for a free copy…":esc(err)+' <button class="lnk" type="button" data-wp="bk">Check Open Library</button>'}</p>`;
+  else if(bk.none)free=`<p class="src">Open Library didn't find this book. ${esc(err)} <button class="lnk" type="button" data-wp="bk">Try again</button></p>`;
+  else{const page="https://openlibrary.org"+bk.key;
+    const links=bk.acc==="public"?a("Read free",bk.ia?"https://archive.org/details/"+bk.ia:page,"Internet Archive"):bk.acc==="borrowable"?a("Borrow free",bk.le?"https://openlibrary.org/books/"+bk.le:page,"Open Library account"):"";
+    free=(links?`<div class="wpr"><small>Free online</small><div class="wpg">${links}</div></div>`:'<p class="src">Not free to read or borrow online through Open Library.</p>')
+      +`<p class="src">From Open Library${bk.t&&nameKey(bk.t)!==nameKey(x.t)?" (matched as “"+esc(bk.t)+"”)":""} · checked ${esc(nice(new Date(bk.at).toISOString().slice(0,10)))}${busy?" · checking…":""} ${err?esc(err)+" ":""}<button class="lnk" type="button" data-wp="bk">Refresh</button> · <a class="lnk" href="${esc(page)}" target="_blank" rel="noopener noreferrer">Open Library page</a></p>`}
+  el.innerHTML='<h3>Where to read</h3>'+free+`<div class="wpr"><small>Search stores and libraries</small><div class="wpg">${BSTORE.map(([n,f])=>a(n,f(q))).join("")}</div></div><p class="src">Store buttons open a search there; nothing is sent until you tap one.</p>`}
 
 (async()=>{
   try{
