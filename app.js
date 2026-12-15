@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="61";
+const VERSION="62";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -46,6 +46,10 @@ const cleanMl=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date
 const cleanBk=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};
   if(!/^\/works\/OL\d+W$/.test(v.key||""))return null;
   return {...o,key:v.key,t:String(v.t||"").slice(0,200),acc:/^(public|borrowable)$/.test(v.acc)?v.acc:"",ia:/^[\w.-]{1,100}$/.test(v.ia||"")?v.ia:"",le:/^OL\d+M$/.test(v.le||"")?v.le:""}};
+/* where to play (Wikidata): item id, matched title, platforms, store pages [store, url] */
+const cleanGm=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};if(!/^Q\d{1,12}$/.test(v.id||""))return null;
+  return {...o,id:v.id,t:String(v.t||"").slice(0,200),pl:(Array.isArray(v.pl)?v.pl:[]).slice(0,30).map(x=>String(x).slice(0,60)).filter(Boolean),
+    st:(Array.isArray(v.st)?v.st:[]).slice(0,20).filter(x=>Array.isArray(x)&&x[0]&&/^https:\/\/[^\s"'<>]{3,400}$/.test(x[1]||"")).map(x=>[String(x[0]).slice(0,40),x[1]])}};
 const IMGHOST=/^https:\/\/(upload\.wikimedia\.org|static\.tvmaze\.com)\/[^\s"'<>]{1,500}$/;
 const cleanPi=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};
   if(v.own)return {...o,own:1,b:1,off:1};if(v.none)return {...o,none:1,...(v.off?{off:1}:{})};
@@ -69,6 +73,7 @@ const clean=o=>({
   wp:cleanWp(o.wp),
   ml:cleanMl(o.ml),
   bk:cleanBk(o.bk),
+  gm:cleanGm(o.gm),
   tv:cleanTv(o.tv),
   pi:cleanPi(o.pi),
   at:+o.at||Date.now(),
@@ -196,7 +201,7 @@ function openForm(id){
   const x=id?items.get(id):clean({type:OFFER.some(o=>o[0]===ftype)?ftype:last?last.type:"film",st:TABS[tab][0],d:tab==="done"?today():""});
   $("dt").textContent=id?"Edit entry":"Add entry";typeSetByHand=false;
   $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fsn").value=x.sn;$("fd").value=x.d;$("frd").value=x.rd||(x.type==="show"&&x.tv&&x.tv.pr?x.tv.pr.slice(0,4):"");$("fn").value=x.n;rating=x.s;rType=x.type;drawRate();
-  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();$("dlg").showModal();if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
+  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();$("dlg").showModal();if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id&&items.get(id).type==="game"){drawGm(id);ensureGm(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
 }
 $("add").onclick=()=>openForm(null);
 const openItem=id=>{const x=items.get(id);if(x&&x.type==="show")openEps(id);else openForm(id)};
@@ -561,7 +566,7 @@ $("f").onsubmit=async e=>{
   e.preventDefault();
   const old=edit?items.get(edit):null;
   const x=clean({...(old||{}),t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,s5:five($("fy").value)?1:0,c:$("fc").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,rd:$("frd").value.trim(),n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
-  if(old&&(old.t!==x.t||old.type!==x.type||old.c!==x.c)){x.wp=null;x.ml=null;x.bk=null} /* a different title or type: look up where to watch again */
+  if(old&&(old.t!==x.t||old.type!==x.type||old.c!==x.c)){x.wp=null;x.ml=null;x.bk=null;x.gm=null} /* a different title or type: look up where to watch again */
   if(!x.t)return;
   const id=edit||newId();
   const look=x.type==="show"&&(!old||old.type!=="show"||!x.tv||(old.t!==x.t&&!x.im));
@@ -1152,7 +1157,7 @@ async function ensureWp(id,force){
     const cur=items.get(id);if(cur){const y=clean({...cur,wp});items.set(id,y);await put(id,y)}}
   catch(e){wErr=e.message==="badkey"?"badkey":navigator.onLine?"failed":"offline"}
   finally{wBusy.delete(id);wpRedraw(id)}}
-function wpRedraw(id){if(/^(manga|book)$/.test((items.get(id)||{}).type))return;if(eid===id&&$("edlg").open)drawTm();if(edit===id&&$("dlg").open)drawTm(id,$("ftm"))}
+function wpRedraw(id){if(/^(manga|book|game)$/.test((items.get(id)||{}).type))return;if(eid===id&&$("edlg").open)drawTm();if(edit===id&&$("dlg").open)drawTm(id,$("ftm"))}
 function drawTm(id=eid,el=$("etm")){
   const x=items.get(id);if(!x||!WPT[x.type]){el.innerHTML="";return}
   const head='<h3>Where to watch</h3>';
@@ -1169,6 +1174,7 @@ function drawTm(id=eid,el=$("etm")){
 for(const [box,dl,cur] of [["etm","edlg",()=>eid],["ftm","dlg",()=>edit]])$(box).addEventListener("click",e=>{const b=e.target.closest("[data-wp]");if(!b)return;
   if(b.dataset.wp==="ml"){ensureMl(cur(),true);return}
   if(b.dataset.wp==="bk"){ensureBk(cur(),true);return}
+  if(b.dataset.wp==="gm"){ensureGm(cur(),true);return}
   if(b.dataset.wp==="refresh")ensureWp(cur(),true);
   else if(b.dataset.wp==="set"){$(dl).close();$("set").click();setTimeout(()=>$("wkey").focus(),100)}});
 function showWpSettings(){$("wcc").innerHTML=WCC.map(c=>`<option value="${c}">${esc(ccName(c))}</option>`).join("");$("wcc").value=wCC;
@@ -1251,6 +1257,59 @@ function drawBk(id){
     free=(links?`<div class="wpr"><small>Free online</small><div class="wpg">${links}</div></div>`:'<p class="src">Not free to read or borrow online through Open Library.</p>')
       +`<p class="src">From Open Library${bk.t&&nameKey(bk.t)!==nameKey(x.t)?" (matched as “"+esc(bk.t)+"”)":""} · checked ${esc(nice(new Date(bk.at).toISOString().slice(0,10)))}${busy?" · checking…":""} ${err?esc(err)+" ":""}<button class="lnk" type="button" data-wp="bk">Refresh</button> · <a class="lnk" href="${esc(page)}" target="_blank" rel="noopener noreferrer">Open Library page</a></p>`}
   el.innerHTML='<h3>Where to read</h3>'+free+`<div class="wpr"><small>Search stores and libraries</small><div class="wpg">${BSTORE.map(([n,f])=>a(n,f(q))).join("")}</div></div><p class="src">Store buttons open a search there; nothing is sent until you tap one.</p>`}
+
+/* ---- where to play games: platforms and store pages from Wikidata, plus store searches ---- */
+let gErr="";const gBusy=new Set();
+/* store pages are found by the name of the Wikidata property that holds the store's id, and its own link pattern */
+const GSTORE=[["Steam",/^steam application id$/i],["PlayStation Store",/playstation store/i],["Xbox / Microsoft Store",/microsoft store|xbox (games )?store/i],["Nintendo eShop",/nintendo eshop/i],
+  ["GOG",/^gog(\.com)? (application|game) id$/i],["Epic Games Store",/epic games store/i],["App Store",/^app store app id$/i],["Google Play",/google play( store)? app id/i],["itch.io",/itch\.io/i]];
+const GSEARCH={"Steam":q=>"https://store.steampowered.com/search/?term="+q,"PlayStation Store":q=>"https://store.playstation.com/en-us/search/"+q,"Xbox / Microsoft Store":q=>"https://www.xbox.com/en-US/search/results/games?q="+q,
+  "Nintendo eShop":q=>"https://www.nintendo.com/us/search/?q="+q,"GOG":q=>"https://www.gog.com/en/games?query="+q,"Epic Games Store":q=>"https://store.epicgames.com/en-US/browse?q="+q,"Google Play":q=>"https://play.google.com/store/search?c=apps&q="+q};
+async function wd(params){
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),15000);
+  try{const r=await fetch("https://www.wikidata.org/w/api.php?format=json&origin=*&"+params,{signal:ctl.signal,credentials:"omit",referrerPolicy:"no-referrer"});if(!r.ok)throw new Error("http");return await r.json()}
+  finally{clearTimeout(tm)}}
+const wdl=e=>(e&&e.labels&&e.labels.en&&e.labels.en.value)||"";
+const gmStale=x=>!x.gm||Date.now()-x.gm.at>30*864e5;
+async function ensureGm(id,force){
+  const x=items.get(id);if(!x||x.type!=="game"||gBusy.has(id))return;
+  if(!force&&!gmStale(x))return;
+  if(!navigator.onLine){gErr="offline";if(edit===id&&$("dlg").open)drawGm(id);return}
+  gBusy.add(id);gErr="";if(edit===id&&$("dlg").open)drawGm(id);
+  try{let gm={at:Date.now(),none:1};
+    const sr=await wd("action=wbsearchentities&type=item&language=en&uselang=en&limit=8&search="+encodeURIComponent(x.t));
+    const isGame=r=>/video game|computer game|mobile game/i.test(r.description||"")&&!/series|franchise|character|genre|company|developer|engine|soundtrack|film|novel/i.test(r.description||"");
+    const want=nameKey(x.t),hits=((sr&&sr.search)||[]).filter(isGame);
+    const hit=hits.find(r=>nameKey(r.label)===want)||hits[0];
+    if(hit){const ej=await wd("action=wbgetentities&props=labels|claims&languages=en&ids="+hit.id),e=ej&&ej.entities&&ej.entities[hit.id];
+      const cl=(e&&e.claims)||{},val=c=>c&&c.mainsnak&&c.mainsnak.datavalue&&c.mainsnak.datavalue.value;
+      const plats=(cl.P400||[]).map(val).filter(v=>v&&v.id).map(v=>v.id);
+      const ext=Object.keys(cl).filter(k=>cl[k].some(c=>c.mainsnak&&c.mainsnak.datatype==="external-id")).slice(0,45);
+      const ids=[...new Set(plats.concat(ext))].slice(0,50);
+      const pj=ids.length?await wd("action=wbgetentities&props=labels|claims&languages=en&ids="+ids.join("|")):{entities:{}},pe=(pj&&pj.entities)||{};
+      const st=[];
+      for(const [name,re] of GSTORE){const pid=ext.find(k=>pe[k]&&re.test(wdl(pe[k])));if(!pid)continue;
+        const fmt=val(((pe[pid].claims||{}).P1630||[])[0]),v=val(cl[pid][0]);
+        if(typeof fmt==="string"&&typeof v==="string"&&/^https:\/\//.test(fmt))st.push([name,fmt.replace("$1",encodeURIComponent(v).replace(/%2F/g,"/"))])}
+      gm={at:Date.now(),id:hit.id,t:wdl(e)||hit.label||"",pl:plats.map(k=>wdl(pe[k])).filter(Boolean),st}}
+    const cur=items.get(id);if(cur){const y=clean({...cur,gm});items.set(id,y);await put(id,y)}}
+  catch(e){gErr=navigator.onLine?"failed":"offline"}
+  finally{gBusy.delete(id);if(edit===id&&$("dlg").open)drawGm(id)}}
+function drawGm(id){
+  const x=items.get(id),el=$("ftm");if(!x||x.type!=="game"){el.innerHTML="";return}
+  const gm=x.gm,busy=gBusy.has(id),q=encodeURIComponent(x.t);
+  const a=(t,u)=>`<a class="wpc" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}<span class="go" aria-hidden="true">↗</span></a>`;
+  const grp=(t,h)=>h?`<div class="wpr"><small>${t}</small><div class="wpg">${h}</div></div>`:"";
+  const err=gErr==="offline"?"You're offline.":gErr?"Couldn't reach Wikidata.":"";
+  let top="";const have=new Set();
+  if(!gm)top=`<p class="src">${busy?"Finding where to play…":esc(err)+' <button class="lnk" type="button" data-wp="gm">Look up</button>'}</p>`;
+  else if(gm.none)top=`<p class="src">Wikidata didn't find this game. ${esc(err)} <button class="lnk" type="button" data-wp="gm">Try again</button></p>`;
+  else{gm.st.forEach(s=>have.add(s[0]));
+    top=grp("Platforms",gm.pl.map(p=>`<span class="wpc">${esc(p)}</span>`).join(""))+grp("Store pages",gm.st.map(s=>a(s[0],s[1])).join(""))
+      +(gm.pl.length||gm.st.length?"":'<p class="src">Wikidata doesn\'t list platforms or stores for this game.</p>')
+      +`<p class="src">From Wikidata${gm.t&&nameKey(gm.t)!==nameKey(x.t)?" (matched as “"+esc(gm.t)+"”)":""} · checked ${esc(nice(new Date(gm.at).toISOString().slice(0,10)))}${busy?" · checking…":""} ${err?esc(err)+" ":""}<button class="lnk" type="button" data-wp="gm">Refresh</button> · <a class="lnk" href="https://www.wikidata.org/wiki/${esc(gm.id)}" target="_blank" rel="noopener noreferrer">Wikidata page</a></p>`}
+  const more=Object.entries(GSEARCH).filter(([n])=>!have.has(n)).map(([n,f])=>a(n,f(q))).join("");
+  el.innerHTML='<h3>Where to play</h3>'+top+grp(have.size?"Search other stores":"Search stores",more)+'<p class="src">Search buttons open a search there; nothing is sent until you tap one.</p>'}
 
 (async()=>{
   try{
