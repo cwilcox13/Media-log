@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="62";
+const VERSION="63";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -244,7 +244,8 @@ function tvBits(id,x){
   if(!p.tot)return [upTxt?" · "+esc(upTxt):"",""];
   const nx=x.st==="drop"||x.st==="done"&&!p.next?"":p.next?`<button class="nx" type="button" data-nx="${esc(id)}" aria-label="Mark ${epName(...p.next)} watched">✓ ${epName(...p.next)}</button>`:`<span class="caught">Caught up${upTxt?" · "+esc(upTxt):""}</span>`;
   const lf=/^left/.test($("so").value)&&p.tot>p.seen?` · ${p.tot-p.seen} left`:"";
-  return [` · ${p.seen}/${p.tot} episodes${lf}${nx}`,`<progress max="${p.tot}" value="${p.seen}" aria-label="${p.seen} of ${p.tot} episodes watched"></progress>`];
+  const btn=/^<button/.test(nx);
+  return [` · ${p.seen}/${p.tot} episodes${lf}${btn?"":nx}`,(btn?nx:"")+`<progress max="${p.tot}" value="${p.seen}" aria-label="${p.seen} of ${p.tot} episodes watched"></progress>`];
 }
 
 /* -- TVmaze -- */

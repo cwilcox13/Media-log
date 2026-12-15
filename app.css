@@ -163,3 +163,7 @@ a.wpc{color:inherit;text-decoration:none;cursor:pointer}
 a.wpc .go{color:var(--mut);font-size:13px;margin-left:6px}
 a.wpc:active{transform:translateY(1px)}
 .wpc .lang{color:var(--mut);font-size:12px;margin-left:5px}
+/* the next-episode button sits in its own column on the right, centred on the row */
+.item .sw:has(>.nx){grid-template-columns:auto minmax(0,1fr) auto}
+.item .sw:has(>.nx)>h2,.item .sw:has(>.nx)>.meta,.item .sw:has(>.nx)>.note,.item .sw:has(>.nx)>progress{grid-column:2}
+.item .sw>.nx{grid-column:3;grid-row:1/span 3;align-self:center;margin:0 4px 0 4px;white-space:nowrap}
