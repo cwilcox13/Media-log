@@ -181,3 +181,4 @@ a.wpc:active{transform:translateY(1px)}
 .banner:not(.hide)+.ehead:has(#eimg:not(.hide)){margin-top:-52px;position:relative;z-index:1}
 .banner:not(.hide)+.ehead #eimg{box-shadow:0 6px 18px #000c}
 #fbn:not(.hide)+h2{margin-top:-44px;position:relative;z-index:1;text-shadow:0 2px 12px #000}
+#dt:focus{outline:none}
