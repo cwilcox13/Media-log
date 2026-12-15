@@ -216,3 +216,9 @@ header .top>h1{grid-column:1;grid-row:1}
 header .top>.hbtns{grid-column:2;grid-row:1/span 2}
 header .top>.stats{grid-column:1;grid-row:2;margin-top:6px;align-self:end}
 @media (max-width:370px){header h1{font-size:30px}.stats{gap:14px}.stats b{font-size:22px}.stats span{font-size:12px}.gear,.fab{padding:0 12px}}
+/* summaries: four lines, tap for the rest */
+.sumt{margin:0;font-size:15px;line-height:1.45;color:#d6d6de;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.sumt.open{display:block;-webkit-line-clamp:unset}
+#fsum{display:grid;gap:4px}
+#fsum.hide{display:none}
+#einfo .sumt{margin:6px 0}

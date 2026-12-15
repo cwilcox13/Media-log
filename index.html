@@ -39,6 +39,7 @@
 <dialog id="dlg"><form id="f" method="dialog">
   <div class="banner hide" id="fbn"></div>
   <h2 id="dt">Add entry</h2>
+  <div id="fsum" class="hide"></div>
   <div class="field"><label for="ft">Title</label><span class="src">Start typing: movies, TV, books, manga and games are suggested</span><input id="ft" required maxlength="200" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sug"><ul id="sug" role="listbox" class="hide" aria-label="Suggestions"></ul><p id="sugsrc" class="src hide"></p></div>
   <div class="prow"><img id="fpimg" class="fp hide" alt="Poster"><div class="grid"><span class="src" id="fpnote"></span><div class="btns"><label class="btn">Choose image<input type="file" id="fpfile" accept="image/*" class="hide"></label><button class="btn hide" id="fprm" type="button">Remove</button></div></div></div><div id="ftm" class="wp"></div>
   <div class="row">
@@ -109,7 +110,7 @@
   </section>
   <section class="grid">
     <h3>Privacy</h3>
-    <p class="src">Your entries are never sent anywhere. Two things leave the phone: what you type in the Title box, sent to Wikipedia to suggest titles, and the names or IMDb IDs of TV shows in your log, sent to TVmaze to get their seasons and episodes. Titles are also looked up on Wikipedia to find posters, and each poster is downloaded once from Wikipedia or TVmaze. If you add a TMDB key, the IMDb IDs or names of TV shows and movies you open are also sent to TMDB to find where they stream. Titles of manga you open are sent to AniList to find official places to read them. Titles and authors of books you open are sent to Open Library to check for free copies. Titles of games you open are sent to Wikidata to find their platforms and stores. None of them sees what you watched, rated or wrote. For you (TV) sends TMDB the TV shows you rated highest, to get recommendations; never the ratings themselves.</p>
+    <p class="src">Your entries are never sent anywhere. Two things leave the phone: what you type in the Title box, sent to Wikipedia to suggest titles, and the names or IMDb IDs of TV shows in your log, sent to TVmaze to get their seasons and episodes. Titles are also looked up on Wikipedia to find posters, and each poster is downloaded once from Wikipedia or TVmaze. If you add a TMDB key, the IMDb IDs or names of TV shows and movies you open are also sent to TMDB to find where they stream. Titles of manga you open are sent to AniList to find official places to read them. Titles and authors of books you open are sent to Open Library to check for free copies. Titles of games you open are sent to Wikidata to find their platforms and stores. None of them sees what you watched, rated or wrote. Summaries come from TMDB (movies, with your key), Wikipedia or Open Library, looked up by title when you open an entry. For you (TV) sends TMDB the TV shows you rated highest, to get recommendations; never the ratings themselves.</p>
   </section>
 </form></dialog>
 

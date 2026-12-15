@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="80";
+const VERSION="81";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -84,6 +84,7 @@ const clean=o=>({
   bk:cleanBk(o.bk),
   gm:cleanGm(o.gm),
   bn:cleanBn(o.bn),
+  sm:cleanSm(o.sm),
   tv:cleanTv(o.tv),
   pi:cleanPi(o.pi),
   at:+o.at||Date.now(),
@@ -211,7 +212,7 @@ function openForm(id){
   const x=id?items.get(id):clean({type:OFFER.some(o=>o[0]===ftype)?ftype:last?last.type:"film",st:TABS[tab][0],d:tab==="done"?today():""});
   $("dt").textContent=id?x.t:"Add entry";typeSetByHand=false;
   $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fpf").value=x.pf||"";$("fsn").value=x.sn;$("fd").value=x.d;$("frd").value=x.rd||(x.type==="show"&&x.tv&&x.tv.pr?x.tv.pr.slice(0,4):"");$("fn").value=x.n;rating=x.s;rType=x.type;drawRate();
-  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();drawBn(id,$("fbn"));if(id)$("dt").tabIndex=-1;else $("dt").removeAttribute("tabindex");$("dt").toggleAttribute("autofocus",!!id);$("dlg").showModal();if(id){$("dt").focus({preventScroll:true})}if(id)ensureBn(id);if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id&&items.get(id).type==="game"){drawGm(id);ensureGm(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
+  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();drawBn(id,$("fbn"));if(id)$("dt").tabIndex=-1;else $("dt").removeAttribute("tabindex");$("dt").toggleAttribute("autofocus",!!id);$("dlg").showModal();drawSm(id);if(id){$("dt").focus({preventScroll:true})}if(id){ensureBn(id);ensureSm(id)}if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id&&items.get(id).type==="game"){drawGm(id);ensureGm(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
 }
 $("add").onclick=()=>openForm(null);
 /* closing a window hands focus back to the row you tapped, which then shows a focus ring: drop it unless you're using a keyboard */
@@ -334,7 +335,7 @@ $("rfall").onclick=async()=>{
     if(y.pi&&!y.pi.own&&!y.pi.off){if(y.pi.none)y.pi=null;else y.pi={...y.pi,r:1}}
     if(!y.rd)y.ry=0;
     if(y.bn){y.bn=y.bn.none?null:{...y.bn,r:1}}
-    y.wp=old(y.wp);y.ml=old(y.ml);y.bk=old(y.bk);y.gm=old(y.gm);
+    y.wp=old(y.wp);y.ml=old(y.ml);y.bk=old(y.bk);y.gm=old(y.gm);y.sm=y.sm&&y.sm.none?null:old(y.sm);
     if(y.tv&&y.tv.none)y.tv={...y.tv,at:1};
     const z=clean(y);items.set(id,z);ch.push({id,...z})}
   await dbPutMany(ch).catch(()=>{});
@@ -343,6 +344,38 @@ $("rfall").onclick=async()=>{
   queueTv([...items].filter(([,x])=>x.type==="show").sort((a,b)=>b[1].up-a[1].up).map(([id])=>id));
   queueAllPosters();showPosterStats();render();rfStat();
   toast("Refreshing all online data in the background")};
+
+/* ---- summaries: a short "what it's about" for movies, books, games and manga.
+   Movies: TMDB overview (with your key). Otherwise the opening of the Wikipedia article; books fall back to Open Library. ---- */
+const smBusy=new Set();
+const cleanSm=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};
+  const t=String(v.t||"").replace(/\s+/g," ").trim().slice(0,1500);if(!t)return null;
+  return {...o,t,s:["TMDB","Wikipedia","Open Library"].includes(v.s)?v.s:"",u:/^https:\/\/[^\s"'<>]{3,300}$/.test(v.u||"")?v.u:""}};
+const smStale=x=>!x.sm||Date.now()-x.sm.at>(x.sm.none?14:60)*864e5;
+async function wikiIntro(title){
+  const u="https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&redirects=1&prop=extracts&exintro=1&explaintext=1&exsentences=5&titles="+encodeURIComponent(title);
+  const r=await fetch(u,{credentials:"omit",referrerPolicy:"no-referrer"});if(!r.ok)throw new Error("http");
+  const pg=(((await r.json()).query||{}).pages||[])[0];const t=pg&&!pg.missing&&String(pg.extract||"").replace(/\s*\([^()]*\)/,"").trim();
+  return t?{t,s:"Wikipedia",u:"https://en.wikipedia.org/wiki/"+encodeURIComponent(pg.title.replace(/ /g,"_"))}:null}
+async function ensureSm(id){
+  const x=items.get(id);if(!x||x.type==="show"||!KIND[x.type]||smBusy.has(id)||!smStale(x)||!navigator.onLine)return;
+  smBusy.add(id);drawSm(id);
+  try{let sm=null;
+    if(x.type==="film"&&wKey){const tid=await tmdbId(x);if(tid){const j=await tmdb("/movie/"+tid);if(j&&j.overview)sm={t:j.overview,s:"TMDB",u:"https://www.themoviedb.org/movie/"+tid}}}
+    if(!sm){const f=await wikiFind(x);if(f.title)sm=await wikiIntro(f.title)}
+    if(!sm&&x.type==="book"&&x.bk&&x.bk.key){const r=await fetch("https://openlibrary.org"+x.bk.key+".json",{credentials:"omit",referrerPolicy:"no-referrer"});
+      if(r.ok){const j=await r.json(),d=j&&(typeof j.description==="string"?j.description:j.description&&j.description.value);if(d)sm={t:d.split(/\n\s*\n|-{3,}|\(\[source\]/)[0],s:"Open Library",u:"https://openlibrary.org"+x.bk.key}}}
+    await patchItem(id,{sm:sm?{...sm,at:Date.now()}:{none:1,at:Date.now()}})}
+  catch(e){}
+  finally{smBusy.delete(id);drawSm(id)}}
+function drawSm(id){const el=$("fsum");if(!$("dlg").open||edit!==id)return;
+  const x=id&&items.get(id);if(!x||x.type==="show"){el.classList.add("hide");return}
+  const sm=x.sm&&!x.sm.none?x.sm:null;
+  if(!sm){el.classList.toggle("hide",!smBusy.has(id));el.innerHTML='<p class="src">Looking up a summary…</p>';return}
+  el.classList.remove("hide");
+  el.innerHTML=`<p class="sumt" role="button" tabindex="0" title="Show more">${esc(sm.t)}</p><p class="src">${sm.s?"From "+(sm.u?`<a class="lnk" href="${esc(sm.u)}" target="_blank" rel="noopener noreferrer">${esc(sm.s)}</a>`:esc(sm.s)):""}</p>`}
+/* tap a summary to see all of it */
+document.addEventListener("click",e=>{const t=e.target.closest(".sumt");if(t)t.classList.toggle("open")});
 
 /* ---- TV tracking. Watched episodes live only on this device. Show details and episode lists come from
    TVmaze (api.tvmaze.com): only the show's IMDb ID or name is sent, never what you watched or rated. ---- */
@@ -492,7 +525,7 @@ async function wikiFind(x){
   let best=null,bs=0;
   for(const pg of pages){if(!pg.description||classify(pg.description)!==x.type||tidy(pg.title)!==want)continue;
     const sc=2+(who&&nameKey(pg.description).includes(who)?1:0)+(pg.thumbnail?.5:0)-(pg.index||0)/100;if(sc>bs){bs=sc;best=pg}}
-  return best?{thumb:best.thumbnail&&IMGHOST.test(best.thumbnail.source)?best.thumbnail.source:"",year:yearOf(best.description)||yearOf((best.title.match(/\(([^)]*)\)\s*$/)||[])[1])}:{};
+  return best?{title:best.title,thumb:best.thumbnail&&IMGHOST.test(best.thumbnail.source)?best.thumbnail.source:"",year:yearOf(best.description)||yearOf((best.title.match(/\(([^)]*)\)\s*$/)||[])[1])}:{};
 }
 async function fetchPoster(id){
   let x=items.get(id);if(!x)return;const needP=wantPoster(id,x),needY=wantYear(x);if(!needP&&!needY)return;
@@ -652,7 +685,7 @@ function drawEps(){
   drawBn(eid,$("ebn"));$("et").textContent=x.t;const ps=posterOf(eid,x);$("eimg").classList.toggle("hide",!ps);if(ps)$("eimg").src=ps;
   const yrs=tv&&tv.pr?tv.pr.slice(0,4)+(tv.en?(tv.en.slice(0,4)!==tv.pr.slice(0,4)?"–"+tv.en.slice(0,4):""):tv.st==="Running"?"–":""):"";
   $("einfo").innerHTML=tv?`<p class="src">${esc([tv.net,yrs,tv.st==="Running"?"Still running":tv.st==="Ended"?"Ended":tv.st,tv.rt?tv.rt+" min":"",(tv.gen||[]).join(", ")].filter(Boolean).join(" · "))}</p>
-      ${tv.sum?`<details class="sum"><summary>About</summary><p>${esc(tv.sum)}</p></details>`:""}
+      ${tv.sum?`<p class="sumt" role="button" tabindex="0" title="Show more">${esc(tv.sum)}</p>`:""}
       <p class="src">Show details from TVmaze${tv.name&&nameKey(tv.name)!==nameKey(x.t)?" (matched as “"+esc(tv.name)+"”)":""} · updated ${esc(nice(new Date(tv.at).toISOString().slice(0,10)))} <button class="lnk" type="button" data-tv="refresh">Refresh</button> <button class="lnk" type="button" data-tv="search">Wrong show?</button></p>`
     :busy?`<p class="src">Looking up episodes on TVmaze…</p>`
     :x.tv&&x.tv.none?`<p class="src">TVmaze didn't find this show. <button class="lnk" type="button" data-tv="search">Search by another name</button></p>`
@@ -740,7 +773,7 @@ $("f").onsubmit=async e=>{
   e.preventDefault();
   const old=edit?items.get(edit):null;
   const x=clean({...(old||{}),t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,s5:five($("fy").value)?1:0,c:$("fc").value,pf:$("fpf").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,rd:$("frd").value.trim(),n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
-  if(old&&(old.t!==x.t||old.type!==x.type||old.c!==x.c)){x.wp=null;x.ml=null;x.bk=null;x.gm=null;if((old.t!==x.t||old.type!==x.type))x.bn=null} /* a different title or type: look up where to watch again */
+  if(old&&(old.t!==x.t||old.type!==x.type||old.c!==x.c)){x.wp=null;x.ml=null;x.bk=null;x.gm=null;x.sm=null;if((old.t!==x.t||old.type!==x.type))x.bn=null} /* a different title or type: look up where to watch again */
   if(!x.t)return;
   const id=edit||newId();
   const look=x.type==="show"&&(!old||old.type!=="show"||!x.tv||(old.t!==x.t&&!x.im));
