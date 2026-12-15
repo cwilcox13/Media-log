@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="50";
+const VERSION="51";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -1072,7 +1072,7 @@ $("igo").onclick=async()=>{
   }catch(e){$("msg").textContent="This browser won't let the app store data (private browsing mode blocks it). Open it in a normal tab or from the home screen."}
   /* ask the browser not to clear the log when space runs low */
   try{if(navigator.storage&&navigator.storage.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist()}catch(e){}
-  if(!isApp&&isIOS&&!$("warn").dataset.moved){$("warn").textContent="You're in Safari, not the Home Screen app. On iPhone they keep separate entries: anything added here won't appear in the Home Screen app (and Safari may wipe it after a week). Open Media log from your Home Screen instead. To move entries: Export backup here, then Import backup in the app.";$("warn").classList.remove("hide")}
+  if(!isApp&&isIOS&&!$("warn").dataset.moved){$("warn").textContent="You're in Safari, not the Home Screen app. On iPhone they keep separate entries: anything added here won't appear in the Home Screen app (and Safari may wipe it after a week). Open SuperTrack from your Home Screen instead. To move entries: Export backup here, then Import backup in the app.";$("warn").classList.remove("hide")}
 })();
 /* ---- updates: check whenever the app is opened or brought back, reload once a new version is ready ---- */
 let updateReady=false;
