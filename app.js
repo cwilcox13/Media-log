@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="83";
+const VERSION="84";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -988,7 +988,7 @@ function pick(i){
   if(x.id){$("dlg").close();openForm(x.id);return}
   $("ft").value=x.t;if(x.type&&[...$("fy").options].some(o=>o.value===x.type)){$("fy").value=x.type;syncSeries()}if(x.c&&!$("fc").value.trim())$("fc").value=x.c;if(x.y&&!$("frd").value.trim())$("frd").value=x.y;
   pickedPoster=x.p&&x.type!=="show"?{t:x.t,u:x.p}:null;drawFormPoster();
-  hideSug();$("ft").focus();
+  hideSug();$("ft").blur(); /* a suggestion fills the title, so put the keyboard away */
 }
 $("ft").addEventListener("input",lookup);
 $("sug").addEventListener("pointerdown",e=>e.preventDefault());
