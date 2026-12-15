@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="53";
+const VERSION="54";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -16,8 +16,8 @@ const newId=()=>crypto.randomUUID?crypto.randomUUID():[...crypto.getRandomValues
 /* ratings: 1–10 in steps of 0.25; 0 means not rated */
 const toScore=v=>v>0?Math.max(1,Math.min(10,Math.round(v*4)/4)):0;
 const score=v=>v?String(+(+v).toFixed(2)):"";
-/* TV shows are rated 1–5 in whole steps; s5 marks a rating already on that scale */
-const five=t=>t==="show";
+/* TV shows and manga are rated 1–5 in whole steps; s5 marks a rating already on that scale */
+const five=t=>t==="show"||t==="manga";
 const to5=v=>v>0?Math.max(1,Math.min(5,Math.round(v))):0;
 const fit=(v,t)=>five(t)?to5(v):t==="book"?(v>0?Math.max(1,Math.min(10,Math.round(v*2)/2)):0):toScore(v); /* books: steps of 0.5 */
 const outOf=t=>five(t)?" / 5":" / 10";
