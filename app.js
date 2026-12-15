@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="82";
+const VERSION="83";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -85,6 +85,7 @@ const clean=o=>({
   gm:cleanGm(o.gm),
   bn:cleanBn(o.bn),
   sm:cleanSm(o.sm),
+  mr:o.type==="film"?cleanMr(o.mr):null,
   tv:cleanTv(o.tv),
   pi:cleanPi(o.pi),
   at:+o.at||Date.now(),
@@ -371,6 +372,7 @@ $("rfall").onclick=async()=>{
 /* ---- summaries: a short "what it's about" for movies, books, games and manga.
    Movies: TMDB overview (with your key). Otherwise the opening of the Wikipedia article; books fall back to Open Library. ---- */
 const smBusy=new Set();
+const cleanMr=v=>{if(!v||typeof v!=="object"||!/^[A-Z]{2}$/.test(v.c||""))return null;const o={c:v.c,at:+v.at||Date.now()};if(v.none)return {...o,none:1};if(isDay(v.th))o.th=v.th;if(isDay(v.dg))o.dg=v.dg;return o};
 const cleanSm=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};
   const t=String(v.t||"").replace(/\s+/g," ").trim().slice(0,1500);if(!t)return null;
   return {...o,t,s:["TMDB","Wikipedia","Open Library"].includes(v.s)?v.s:"",u:/^https:\/\/[^\s"'<>]{3,300}$/.test(v.u||"")?v.u:""}};
@@ -508,7 +510,8 @@ async function fetchTv(id,pick){
   if(wantInfo(id,y))queuePosters([id],eid===id);
 }
 const tvQ=[];let tvBusy=false,tvErr="";
-const stale=x=>x.type==="show"&&(!x.tv||(x.tv.none?Date.now()-x.tv.at>7*864e5:(x.tv.v<2||x.tv.st!=="Ended"&&Date.now()-x.tv.at>2*864e5)));
+const airsNear=x=>{if(!x.tv||!x.tv.e)return false;const a=dayAdd(today(),-1),b=dayAdd(today(),1);return Object.values(x.tv.e).some(v=>v[1]&&v[1]>=a&&v[1]<=b)};
+const stale=x=>x.type==="show"&&(!x.tv||(x.tv.none?Date.now()-x.tv.at>7*864e5:(x.tv.v<2||x.tv.st!=="Ended"&&(Date.now()-x.tv.at>2*864e5||(x.st==="want"||x.st==="doing")&&airsNear(x)&&Date.now()-x.tv.at>6*36e5))));
 function queueTv(ids,front){for(const id of ids){const i=tvQ.indexOf(id);if(i>=0)tvQ.splice(i,1);front?tvQ.unshift(id):tvQ.push(id)}if(!tvBusy)runTv()}
 async function runTv(){
   tvBusy=true;tvErr="";
@@ -519,9 +522,62 @@ async function runTv(){
     if(eid&&$("edlg").open)drawEps();
     await sleep(600);
   }
-  tvBusy=false;if(eid&&$("edlg").open)drawEps();setTimeout(maybeReload,0);
+  tvBusy=false;if(eid&&$("edlg").open)drawEps();setTimeout(maybeReload,0);checkNews();
 }
 function queueStale(){queueTv([...items].filter(([,x])=>stale(x)).sort((a,b)=>b[1].up-a[1].up).map(([id])=>id))}
+
+/* new releases */
+/* ---- new releases: a pop-up when a new episode of a show, or a movie, on your lists comes out (checked on this phone, nothing stored elsewhere) ---- */
+let newsOn=true,newsSince={},newsSeen={},newsPending=null,newsLoaded=false;const mrQ=[];let mrBusy=false;
+const dayAdd=(d,n)=>{const t=new Date(d+"T12:00:00");t.setDate(t.getDate()+n);return t.toISOString().slice(0,10)};
+const newsTracked=x=>(x.type==="show"||x.type==="film")&&(x.st==="want"||x.st==="doing");
+/* movie release dates for your country, from TMDB: th = in theaters, dg = out to rent or buy */
+const mrStale=x=>{const m=x.mr;if(!m||m.c!==wCC)return true;const age=Date.now()-m.at,last=[m.th,m.dg].filter(Boolean).sort().pop();
+  return last&&last<dayAdd(today(),-60)?age>30*864e5:age>(m.none?7:2)*864e5};
+function queueMr(){if(!wKey)return;for(const [id,x] of items)if(x.type==="film"&&newsTracked(x)&&mrStale(x)&&!mrQ.includes(id))mrQ.push(id);if(!mrBusy)runMr()}
+async function runMr(){mrBusy=true;
+  try{while(mrQ.length&&navigator.onLine&&wKey){const id=mrQ.shift(),x=items.get(id);if(!x||x.type!=="film")continue;
+    let mr={c:wCC,at:Date.now()};
+    try{const tid=await tmdbId(x);
+      if(!tid)mr.none=1;else{
+        const j=await tmdb("/movie/"+tid+"/release_dates"),rs=(j&&j.results)||[];
+        const pick=(c,types)=>{const r=rs.find(r=>r.iso_3166_1===c);const ds=((r&&r.release_dates)||[]).filter(d=>types.includes(+d.type)).map(d=>String(d.release_date||"").slice(0,10)).filter(isDay).sort();return ds[0]||""};
+        mr.th=pick(wCC,[3])||pick(wCC,[2]);mr.dg=pick(wCC,[4]);
+        if(!mr.th&&!mr.dg){mr.th=pick("US",[3])||pick("US",[2]);mr.dg=pick("US",[4])}
+        if(!mr.th&&!mr.dg)mr.none=1}}
+    catch(e){if(e.message==="badkey")break;continue}
+    const cur=items.get(id);if(!cur)continue;const y=clean({...cur,mr});items.set(id,y);await put(id,y).catch(()=>{});await sleep(250)}}
+  finally{mrBusy=false;checkNews()}}
+/* what's new: unwatched episodes and movie releases from the last two weeks, since you started tracking the item */
+function findNews(){
+  const t=today(),from=dayAdd(t,-14),out=[];let changed=false;
+  for(const [id,x] of items){if(!newsTracked(x))continue;
+    if(!newsSince[id]){newsSince[id]=t;changed=true}
+    const since=newsSince[id]>from?newsSince[id]:from;
+    if(x.type==="show"&&x.tv&&x.tv.e){const eps=[];
+      for(const [k,v] of Object.entries(x.tv.e)){const d=v[1];if(!d||d<since||d>t||(x.w&&x.w[k])||newsSeen["e:"+id+":"+k])continue;const [s,e]=splitKey(k);if(s<1)continue;eps.push({k,s,e,n:v[0],d})}
+      eps.sort((a,b)=>a.s-b.s||a.e-b.e);if(eps.length)out.push({id,x,keys:eps.map(e=>"e:"+id+":"+e.k),d:eps[eps.length-1].d,
+        lines:eps.length>3?[`${eps.length} new episodes · S${eps[0].s}E${eps[0].e}–S${eps[eps.length-1].s}E${eps[eps.length-1].e}`]:eps.map(e=>`S${e.s}E${e.e}${e.n?" · "+e.n:""} · ${e.d===t?"out today":"aired "+nice(e.d)}`)})}
+    if(x.type==="film"&&x.mr&&!x.mr.none){const ls=[],keys=[];
+      for(const [f,txt] of [["th","In theaters"],["dg","Out to rent or buy"]]){const d=x.mr[f];if(d&&d>=since&&d<=t&&!newsSeen["m:"+id+":"+f]){ls.push(`${txt} ${d===t?"today":"since "+nice(d)}`);keys.push("m:"+id+":"+f)}}
+      if(ls.length)out.push({id,x,keys,d:[x.mr.th,x.mr.dg].filter(d=>d&&d<=t).sort().pop(),lines:ls})}}
+  if(changed)metaSet("newsSince",newsSince).catch(()=>{});
+  return out.sort((a,b)=>a.d<b.d?1:-1)}
+function checkNews(){if(!newsOn||!ready||!newsLoaded)return;const n=findNews();if(!n.length)return;newsPending=n;showNews()}
+function showNews(){if(!newsPending||$("ndlg").open)return;if(document.querySelector("dialog[open]"))return;const n=newsPending;
+  $("nlist").innerHTML=n.map(({id,x,lines})=>`<button class="nrow" type="button" data-id="${esc(id)}">
+    ${posters.get(id)?`<img class="fp" src="${posters.get(id)}" alt="">`:`<span class="fp tag">${x.type==="show"?"TV":"MOV"}</span>`}
+    <span class="nb"><b>${esc(x.t)}</b>${lines.map(l=>`<span class="src">${esc(l)}</span>`).join("")}</span></button>`).join("");
+  $("ndlg").showModal()}
+async function newsDone(){const n=newsPending;newsPending=null;if(!n)return;const t=today();
+  for(const r of n)for(const k of r.keys)newsSeen[k]=t;
+  const old=dayAdd(t,-40);for(const k of Object.keys(newsSeen))if(newsSeen[k]<old)delete newsSeen[k];
+  await metaSet("newsSeen",newsSeen).catch(()=>{})}
+$("ndlg").addEventListener("close",newsDone);
+$("nok").onclick=()=>$("ndlg").close();
+$("nlist").onclick=e=>{const b=e.target.closest(".nrow");if(!b)return;$("ndlg").close();const id=b.dataset.id;if(items.has(id))setTimeout(()=>openItem(id),50)};
+for(const d of document.querySelectorAll("dialog"))if(d.id!=="ndlg")d.addEventListener("close",()=>setTimeout(showNews,400));
+$("newson").onchange=async()=>{newsOn=$("newson").checked;await metaSet("newsOn",newsOn).catch(()=>{});if(newsOn){queueMr();checkNews()}};
 
 /* ---- posters: found on Wikipedia (TVmaze for shows), downloaded once and kept on this device ---- */
 const posters=new Map(); /* entry id -> object URL of the saved image */
@@ -1552,11 +1608,14 @@ function drawGm(id){
     const old=[];
     for(const r of await dbAll()){const{id,...x}=r;const c=clean(x);items.set(id,c);if(!("s" in r)||"r" in r||(c.s5&&!r.s5)||c.s!==r.s)old.push({id,...c})}
     if(old.length)dbPutMany(old).catch(()=>{}); /* save star ratings converted to 1–10 */
-    ready=true;$("add").disabled=false;render();showBackup();
+    ready=true;$("add").disabled=false;render();showBackup();setTimeout(checkNews,1200);
     finishCaughtUp();queueStale();document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()}});window.addEventListener("online",()=>{if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()});
     loadPosters().then(()=>{render();queueAllPosters()});
     metaGet("recs:show").then(v=>{if(v&&v.ver===2&&Array.isArray(v.l)&&+v.at>0)recs={at:+v.at,seeds:+v.seeds||0,used:(Array.isArray(v.used)?v.used:[]).slice(0,20).map(t=>String(t).slice(0,200)),l:v.l.filter(r=>r&&+r.id>0&&r.n).map(r=>({id:+r.id,n:String(r.n).slice(0,200),y:/^\d{4}(-\d{2}-\d{2})?$/.test(r.y||"")?r.y:"",p:/^\/[\w.-]{1,80}$/.test(r.p||"")?r.p:"",o:String(r.o||"").slice(0,400),v:+r.v||0,sc:+r.sc||0,why:(Array.isArray(r.why)?r.why:[]).slice(0,3).map(w=>[String(w[0]).slice(0,200),+w[1]||0])}))}}).catch(()=>{});
     metaGet("recHide").then(v=>{if(Array.isArray(v))recHide=new Set(v.map(Number).filter(n=>n>0))}).catch(()=>{});
+    Promise.all([metaGet("newsOn"),metaGet("newsSince"),metaGet("newsSeen")].map(p=>p.catch(()=>null))).then(([on,si,se])=>{newsOn=on!==false;$("newson").checked=newsOn;
+      const ok=o=>{const r={};if(o&&typeof o==="object")for(const [k,v] of Object.entries(o))if(isDay(v))r[k]=v;return r};newsSince=ok(si);newsSeen=ok(se);newsLoaded=true;
+      if(newsOn){setTimeout(checkNews,1500);queueMr()}});
     metaGet("dupIgnore").then(v=>{if(Array.isArray(v))dupIgnore=new Set(v.filter(x=>typeof x==="string"))}).catch(()=>{});
     metaGet("imports").then(v=>{if(Array.isArray(v))importLog=v.filter(l=>l&&typeof l.id==="string")}).catch(()=>{});
     Promise.all([metaGet("importExclude"),metaGet("importInclude")]).then(([ex,inc])=>{
