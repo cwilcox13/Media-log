@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="75";
+const VERSION="76";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -56,11 +56,12 @@ const BNHOST=/^https:\/\/(image\.tmdb\.org|static\.tvmaze\.com|s4\.anilist\.co|(
 const cleanBn=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};
   if(v.off||v.c)return null; /* banners are always automatic now */
   if(v.none)return {...o,none:1,...(v.k?{k:1}:{})};
-  return BNHOST.test(v.u||"")?{...o,u:v.u,b:v.b===0?0:1}:null};
+  if(v.r&&!BNHOST.test(v.u||""))return {...o,none:1,r:1};
+  return BNHOST.test(v.u||"")?{...o,u:v.u,b:v.b===0?0:1,...(v.r?{r:1}:{})}:null};
 const IMGHOST=/^https:\/\/(upload\.wikimedia\.org|static\.tvmaze\.com)\/[^\s"'<>]{1,500}$/;
 const cleanPi=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};
   if(v.own)return {...o,own:1,b:1,off:1};if(v.none)return {...o,none:1,...(v.off?{off:1}:{})};
-  if(!IMGHOST.test(v.u||""))return null;return {...o,u:v.u,...(v.b===1||v.b===0?{b:v.b}:{})}};
+  if(!IMGHOST.test(v.u||""))return null;return {...o,u:v.u,...(v.b===1||v.b===0?{b:v.b}:{}),...(v.r?{r:1}:{})}};
 const clean=o=>({
   t:String(o.t||"").trim().slice(0,200),
   type:TYPES.some(x=>x[0]===o.type)?o.type:"other",
@@ -223,7 +224,7 @@ $("list").onkeydown=e=>{if(e.target.closest("button"))return;if(e.key==="Enter"|
 const banners=new Map(),bnBusy=new Set(),bnMl=new Set();
 function setBanner(id,blob){const old=banners.get(id);if(old)URL.revokeObjectURL(old);if(blob)banners.set(id,URL.createObjectURL(blob));else banners.delete(id)}
 const bannerOf=(id,x)=>!x.bn||x.bn.off?"":x.bn.b===1?banners.get(id)||"":x.bn.b===0?x.bn.u:"";
-const bnWant=(id,x)=>{const b=x.bn;if(!b)return true;if(b.c||b.off)return false;
+const bnWant=(id,x)=>{const b=x.bn;if(!b||b.r)return true;if(b.c||b.off)return false;
   if(b.none)return Date.now()-b.at>30*864e5||(!b.k&&!!wKey&&!!WPT[x.type]);
   return b.b===1&&!banners.has(id)};
 async function bnFind(x){
@@ -244,7 +245,7 @@ async function ensureBn(id){
   if(x.type==="show"&&!x.tv&&!wKey)return;
   bnBusy.add(id);
   try{let url=await bnFind(x);
-    if(!url){await patchItem(id,{bn:{none:1,at:Date.now(),...(wKey?{k:1}:{})}});return}
+    if(!url){const o=x.bn&&x.bn.r&&x.bn.u;await patchItem(id,{bn:o?{u:x.bn.u,b:x.bn.b,at:Date.now()}:{none:1,at:Date.now(),...(wKey?{k:1}:{})}});return}
     try{let r=await fetch(url,{credentials:"omit",referrerPolicy:"no-referrer"});
       if(r.status===404&&/library_hero\.jpg$/.test(url)){url=url.replace("library_hero.jpg","header.jpg");r=await fetch(url,{credentials:"omit",referrerPolicy:"no-referrer"})}
       const b=r.ok?await r.blob():null;
@@ -318,6 +319,27 @@ $("xdlg").addEventListener("click",async e=>{if(e.target===$("xdlg")){$("xdlg").
   if(k==="add"){if(recMatch(r))return;const id=newId(),x=clean({t:r.n,type:"show",st:"want",rd:r.y,up:Date.now(),at:Date.now(),wp:{id:r.id,c:wCC||"US",at:1}});
     items.set(id,x);render();await put(id,x);showBackup();queueTv([id],true);drawRecs();
     toast("Added “"+r.n.slice(0,30)+"” to Up next",()=>{items.delete(id);render();dbDel(id).catch(()=>{});drawRecs()})}});
+
+/* ---- refresh all online data: lookups run again; nothing you entered or chose yourself changes ---- */
+let rfOn=false;
+function rfStat(){const n=tvQ.length+pQ.length;$("rfstat").textContent=rfOn?(n?"Refreshing… "+[tvQ.length?tvQ.length+" TV show"+(tvQ.length===1?"":"s"):"",pQ.length?pQ.length+" poster"+(pQ.length===1?"":"s")+" and years":""].filter(Boolean).join(" and ")+" left"+(navigator.onLine?"":" when you're online"):"Done. Other details update as you open each entry."):"";
+  if(rfOn&&n&&$("sdlg").open)setTimeout(rfStat,1500);if(!n)rfOn=false}
+$("rfall").onclick=async()=>{
+  if(!navigator.onLine){toast("You're offline. Try again when you're online.");return}
+  const ch=[];const old=a=>a?{...a,at:1}:a;
+  for(const [id,x] of items){const y={...x};
+    if(y.pi&&!y.pi.own&&!y.pi.off){if(y.pi.none)y.pi=null;else y.pi={...y.pi,r:1}}
+    if(!y.rd)y.ry=0;
+    if(y.bn){y.bn=y.bn.none?null:{...y.bn,r:1}}
+    y.wp=old(y.wp);y.ml=old(y.ml);y.bk=old(y.bk);y.gm=old(y.gm);
+    if(y.tv&&y.tv.none)y.tv={...y.tv,at:1};
+    const z=clean(y);items.set(id,z);ch.push({id,...z})}
+  await dbPutMany(ch).catch(()=>{});
+  recs=null;metaSet("recs:show",null).catch(()=>{});
+  rfOn=true;
+  queueTv([...items].filter(([,x])=>x.type==="show").sort((a,b)=>b[1].up-a[1].up).map(([id])=>id));
+  queueAllPosters();showPosterStats();render();rfStat();
+  toast("Refreshing all online data in the background")};
 
 /* ---- TV tracking. Watched episodes live only on this device. Show details and episode lists come from
    TVmaze (api.tvmaze.com): only the show's IMDb ID or name is sent, never what you watched or rated. ---- */
@@ -457,7 +479,7 @@ async function patchItem(id,p){const cur=items.get(id);if(!cur)return null;const
 const yearOf=d=>{const m=String(d||"").match(/\b(1[89]\d\d|20\d\d)\b/);return m?m[1]:""};
 const wantYear=x=>x.type!=="show"&&OFFER.some(o=>o[0]===x.type)&&!x.rd&&(!x.ry||Date.now()-x.ry>30*864e5);
 const wantInfo=(id,x)=>wantPoster(id,x)||wantYear(x);
-const wantPoster=(id,x)=>!x.pi?!(x.type==="show"&&!x.tv):x.pi.off?false:x.pi.none?Date.now()-x.pi.at>30*864e5:!!x.pi.u&&(x.pi.b===undefined||x.pi.b===1&&!posters.has(id));
+const wantPoster=(id,x)=>!x.pi?!(x.type==="show"&&!x.tv):x.pi.off?false:x.pi.r?true:x.pi.none?Date.now()-x.pi.at>30*864e5:!!x.pi.u&&(x.pi.b===undefined||x.pi.b===1&&!posters.has(id));
 const tidy=s=>nameKey(String(s||"").replace(/\s*\([^)]*\)\s*$/,""));
 async function wikiFind(x){
   const k=KIND[x.type];if(!k)return {};
@@ -471,11 +493,13 @@ async function wikiFind(x){
 }
 async function fetchPoster(id){
   let x=items.get(id);if(!x)return;const needP=wantPoster(id,x),needY=wantYear(x);if(!needP&&!needY)return;
-  let url=needP&&x.pi&&x.pi.u||"";
+  const again=needP&&x.pi&&x.pi.r;
+  let url=needP&&!again&&x.pi&&x.pi.u||"";
   if(needP&&!url&&x.type==="show"&&x.tv&&x.tv.img)url=x.tv.img;
   if((needP&&!url)||needY){const f=await wikiFind(x);if(needP&&!url)url=f.thumb||"";if(needY){await patchItem(id,f.year?{rd:f.year}:{ry:Date.now()});if(f.year)render()}}
   if(!needP)return;
-  if(!url){await patchItem(id,{pi:{none:1,at:Date.now()}});return}
+  if(!url){await patchItem(id,{pi:again?{u:x.pi.u,b:x.pi.b,at:Date.now()}:{none:1,at:Date.now()}});return}
+  if(again&&url===x.pi.u&&posterOf(id,x)){await patchItem(id,{pi:{u:url,b:x.pi.b,at:Date.now()}});return}
   try{
     const r=await fetch(url,{credentials:"omit",referrerPolicy:"no-referrer"});
     const b=r.ok?await r.blob():null;
@@ -1191,7 +1215,7 @@ $("cgo").onclick=async()=>{
     for(const r of gone){const{id,...x}=r;items.set(id,x)}importLog=log;metaSet("imports",importLog).catch(()=>{});render();showBackup();
   },12000);
 };
-$("set").onclick=()=>{showWpSettings();showBackup();drawImports();showPosterStats();showDupCount();$("sdlg").showModal()};
+$("set").onclick=()=>{showWpSettings();showBackup();drawImports();showPosterStats();showDupCount();rfStat();$("sdlg").showModal()};
 $("sx").onclick=()=>$("sdlg").close();
 $("imp").onclick=()=>{$("sdlg").close();imp=null;$("iupd").checked=false;$("ipaste").value="";$("ierr").classList.add("hide");$("is2").classList.add("hide");$("is1").classList.remove("hide");$("idlg").showModal()};
 $("ix").onclick=()=>$("idlg").close();
