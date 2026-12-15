@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="66";
+const VERSION="67";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -62,6 +62,7 @@ const clean=o=>({
     if(five(t))return {s:o.s5?to5(v):to5(v/2),s5:1};
     return {s:fit(o.s5?v*2:v,t)}})(),
   c:String(o.c||"").slice(0,120),
+  pf:PLAT[o.type]?String(o.pf||"").trim().slice(0,60):"",
   se:String(o.se||"").trim().slice(0,150),
   sn:String(o.sn??"").trim().slice(0,12),
   ib:/^[\w-]{1,64}$/.test(o.ib||"")?o.ib:"", /* which import created it, if any */
@@ -161,7 +162,7 @@ function render(){
   const keep=new Map();for(const im of $("list").querySelectorAll(".tag img"))keep.set(im.getAttribute("src"),im);
   $("list").innerHTML=a.slice(0,shown).map(([id,x])=>{const T=TYPES.find(t=>t[0]===x.type),tv=tvBits(id,x);return `${head(x)}<div class="item" data-id="${esc(id)}" tabindex="0" role="button"><div class="sw">
     ${posterOf(id,x)?`<div class="tag poster" aria-hidden="true"><img src="${esc(posterOf(id,x))}" alt=""></div>`:`<div class="tag" aria-hidden="true">${T[2]}</div>`}<h2>${esc(x.t)}</h2>
-    <div class="meta">${(""+(rel(x)?" · "+esc(rel(x).slice(0,4)):"")+(x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):"")+" · "+ST[x.st]).replace(/^ · /,"")}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""}${tv[0]}${x.st==="done"&&!x.s?`<button class="nx" type="button" data-rate="${esc(id)}">Rate</button>`:""} ${x.s?`<span class="score" aria-label="Rated ${score(x.s)} out of 10">${score(x.s)}</span>`:""}</div>
+    <div class="meta">${(""+(rel(x)?" · "+esc(rel(x).slice(0,4)):"")+(x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):"")+" · "+ST[x.st]+(x.pf?" · "+esc(x.pf):"")).replace(/^ · /,"")}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""}${tv[0]}${x.st==="done"&&!x.s?`<button class="nx" type="button" data-rate="${esc(id)}">Rate</button>`:""} ${x.s?`<span class="score" aria-label="Rated ${score(x.s)} out of 10">${score(x.s)}</span>`:""}</div>
     ${x.st==="want"&&!/data-nx=/.test(tv[1])?`<button class="nx" type="button" data-start="${esc(id)}" aria-label="Start ${esc(x.t)}">▶ Start</button>`:""}${tv[1]}${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div><button class="sdel" type="button" data-del="${esc(id)}" tabindex="-1">Delete</button></div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
   for(const im of $("list").querySelectorAll(".tag img")){const o=keep.get(im.getAttribute("src"));if(o&&o!==im){keep.delete(im.getAttribute("src"));im.replaceWith(o)}}
   if(moreObs){moreObs.disconnect();if($("more"))moreObs.observe($("more"))}
@@ -200,7 +201,7 @@ function openForm(id){
   const last=[...items.values()].filter(v=>OFFER.some(o=>o[0]===v.type)).sort((a,b)=>b.up-a.up)[0];
   const x=id?items.get(id):clean({type:OFFER.some(o=>o[0]===ftype)?ftype:last?last.type:"film",st:TABS[tab][0],d:tab==="done"?today():""});
   $("dt").textContent=id?"Edit entry":"Add entry";typeSetByHand=false;
-  $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fsn").value=x.sn;$("fd").value=x.d;$("frd").value=x.rd||(x.type==="show"&&x.tv&&x.tv.pr?x.tv.pr.slice(0,4):"");$("fn").value=x.n;rating=x.s;rType=x.type;drawRate();
+  $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fpf").value=x.pf||"";$("fsn").value=x.sn;$("fd").value=x.d;$("frd").value=x.rd||(x.type==="show"&&x.tv&&x.tv.pr?x.tv.pr.slice(0,4):"");$("fn").value=x.n;rating=x.s;rType=x.type;drawRate();
   $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();$("dlg").showModal();if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id&&items.get(id).type==="game"){drawGm(id);ensureGm(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
 }
 $("add").onclick=()=>openForm(null);
@@ -235,9 +236,38 @@ function autoFinish(y){if(y.type==="show"&&y.tv&&y.tv.st==="Ended"&&y.st!=="done
 function finishCaughtUp(){const ch=[];for(const [id,x] of items){if(x.type!=="show")continue;const y=clean({...x,w:{...x.w}});autoFinish(y);if(y.st!==x.st){items.set(id,y);ch.push({id,...y,was:[x.st,x.d]})}}
   if(ch.length){render();dbPutMany(ch.map(({was,...r})=>r)).catch(()=>{});toast("Marked "+ch.length+(ch.length===1?" ended show":" ended shows")+" you're caught up on as Finished",async()=>{for(const r of ch){const x=items.get(r.id);if(!x)continue;const y=clean({...x,st:r.was[0],d:r.was[1]});items.set(r.id,y);await put(r.id,y)}render()},8000)}}
 const watch=(k,d)=>y=>{y.w[k]=d;if(y.st==="want")y.st="doing";autoFinish(y)};
-function startItem(id){const x=items.get(id);if(!x||x.st!=="want")return;const y=clean({...x,st:"doing",up:Date.now()});
+/* platforms you read or play on, offered when you start a book, game or manga */
+const PLAT={
+  book:{q:"Reading on",verb:"reading",o:["Print","Kindle","Apple Books","Kobo","Google Play Books","Libby","Audible","Library book"]},
+  manga:{q:"Reading on",verb:"reading",o:["Print","MANGA Plus","VIZ / Shonen Jump","K MANGA","Azuki","Webtoon","BookWalker","Kindle","Comikey"]},
+  game:{q:"Playing on",verb:"playing",o:["Nintendo Switch 2","Nintendo Switch","PlayStation 5","PlayStation 4","Xbox Series X|S","Xbox One","PC (Steam)","PC","Steam Deck","iPhone / iPad","Android","Mac"]}};
+const GMAP=[[/^microsoft windows$|^windows$/i,"PC"],[/^macos$|^mac os/i,"Mac"],[/^ios$|^ipados$/i,"iPhone / iPad"],[/^xbox series/i,"Xbox Series X|S"],[/^nintendo switch 2$/i,"Nintendo Switch 2"]];
+function platOpts(id,t){const P=PLAT[t];if(!P)return [];const x=id&&items.get(id),seen=new Set(),out=[];
+  const add=v=>{v=String(v||"").trim();const k=v.toLowerCase();if(v&&!seen.has(k)){seen.add(k);out.push(v)}};
+  /* what the game is actually on, and where the manga is published, come first */
+  if(x&&t==="game"&&x.gm&&x.gm.pl)for(const p of x.gm.pl){const m=GMAP.find(g=>g[0].test(p));add(m?m[1]:p)}
+  if(x&&t==="manga"&&x.ml&&x.ml.l)for(const l of x.ml.l)if(!l[2]||/english/i.test(l[2]))add(l[0]);
+  const known=t==="game"&&out.length>0;
+  /* then what you used before for this type */
+  for(const y of items.values())if(y.type===t&&y.pf)add(y.pf);
+  if(known)return out.slice(0,14);
+  for(const v of P.o)add(v);return out.slice(0,16)}
+let pId=null;
+function askPlatform(id){const x=items.get(id),P=x&&PLAT[x.type];if(!P||$("pdlg").open)return;pId=id;
+  $("pt").textContent="Start “"+x.t.slice(0,60)+"”";$("psub").textContent="What are you "+P.verb+" on?";
+  const ps=posterOf(id,x);$("pimg").classList.toggle("hide",!ps);if(ps)$("pimg").src=ps;
+  $("popts").innerHTML=platOpts(id,x.type).map(v=>`<button type="button" class="chip" data-pf="${esc(v)}">${esc(v)}</button>`).join("");
+  $("pother").value="";$("pgo").disabled=true;$("pdlg").showModal()}
+$("popts").onclick=e=>{const b=e.target.closest("[data-pf]");if(!b)return;const id=pId;$("pdlg").close();startItem(id,b.dataset.pf)};
+$("pother").oninput=()=>{$("pgo").disabled=!$("pother").value.trim()};
+$("pother").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();if($("pother").value.trim())$("pgo").click()}};
+$("pgo").onclick=()=>{const id=pId,v=$("pother").value.trim();if(!v)return;$("pdlg").close();startItem(id,v)};
+$("pskip").onclick=()=>{const id=pId;$("pdlg").close();startItem(id,"")};
+$("pdlg").addEventListener("click",e=>{if(e.target===$("pdlg"))$("pdlg").close()});
+function startItem(id,pf){const x=items.get(id);if(!x||x.st!=="want")return;
+  if(PLAT[x.type]&&pf===undefined){askPlatform(id);return}const y=clean({...x,st:"doing",up:Date.now(),...(pf?{pf}:{})});
   items.set(id,y);render();put(id,y);
-  toast("Started “"+x.t.slice(0,30)+"”. Moved to In progress",()=>{items.set(id,x);render();put(id,x)})}
+  toast("Started “"+x.t.slice(0,30)+"”"+(y.pf?" on "+y.pf:"")+". Moved to In progress",()=>{items.set(id,x);render();put(id,x)})}
 async function quickMark(id){const x=items.get(id);const p=x&&progress(x);if(!p||!p.next)return;const k=epKey(...p.next);
   const y0=await changeShow(id,watch(k,today()));const y=items.get(id);
   toast("Watched "+epName(...p.next)+" of “"+x.t.slice(0,30)+"”"+(y.st==="done"&&x.st!=="done"?". That's the last one: marked Finished":tabOf(y)!==tabOf(x)?". Moved to "+TABN[tabOf(y)]:""),()=>{items.set(id,x);render();put(id,x)})}
@@ -569,7 +599,7 @@ async function put(id,x){try{await dbPut(id,x)}catch(e){toast("Could not save on
 $("f").onsubmit=async e=>{
   e.preventDefault();
   const old=edit?items.get(edit):null;
-  const x=clean({...(old||{}),t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,s5:five($("fy").value)?1:0,c:$("fc").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,rd:$("frd").value.trim(),n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
+  const x=clean({...(old||{}),t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,s5:five($("fy").value)?1:0,c:$("fc").value,pf:$("fpf").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,rd:$("frd").value.trim(),n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
   if(old&&(old.t!==x.t||old.type!==x.type||old.c!==x.c)){x.wp=null;x.ml=null;x.bk=null;x.gm=null} /* a different title or type: look up where to watch again */
   if(!x.t)return;
   const id=edit||newId();
@@ -636,7 +666,11 @@ const NOT=/\b(director|actor|actress|producer|critic|writer|novelist|author|poet
 const headOf=d=>d.replace(/\([^)]*\)/g," ").split(/\b(by|developed|published|directed|created|written|produced|hosted|designed|edited|illustrated|translated|narrated|released|from|based|starring|of|in|on|for|that|which|where|about|with|played|used|featuring|set)\b|[,;:–—]/i)[0].replace(/\s+/g," ").trim();
 const cache=new Map();let typeSetByHand=false;
 $("fy").addEventListener("change",()=>{typeSetByHand=true;syncSeries();drawRate()});
-function syncSeries(){const ex=SERIES[$("fy").value];$("serrow").classList.toggle("hide",!ex);if(ex)$("fse").placeholder="e.g. "+ex}
+function syncSeries(){const ex=SERIES[$("fy").value];$("serrow").classList.toggle("hide",!ex);if(ex)$("fse").placeholder="e.g. "+ex;syncPf()}
+function syncPf(){const t=$("fy").value,P=PLAT[t];$("pfrow").classList.toggle("hide",!P);if(!P)return;
+  $("pflab").textContent=P.q;$("fpf").placeholder="e.g. "+P.o[0];
+  $("pflist").innerHTML=platOpts(curId(),t).map(v=>`<option value="${esc(v)}"></option>`).join("")}
+const curId=()=>edit||null;
 let sugCtl=null,sugTimer=0,sugList=[],sugIdx=-1;
 const cut=(v,n)=>String(v||"").slice(0,n);
 /* which offered type a Wikipedia description belongs to, or null */

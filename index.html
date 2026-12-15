@@ -51,6 +51,10 @@
     <label>Finished on<input id="fd" type="date"></label>
     <label>Released<input id="frd" inputmode="numeric" maxlength="10" placeholder="Year" autocomplete="off"></label>
   </div>
+  <div class="row hide" id="pfrow">
+    <label class="wide"><span id="pflab">Platform</span><input id="fpf" maxlength="60" autocomplete="off" list="pflist" placeholder="e.g. Kindle"></label>
+  </div>
+  <datalist id="pflist"></datalist>
   <div class="row hide" id="serrow">
     <label class="wide">Series<input id="fse" maxlength="150" autocomplete="off" placeholder="e.g. The Expanse"></label>
     <label class="num">Number<input id="fsn" maxlength="12" inputmode="decimal" autocomplete="off" placeholder="1"></label>
@@ -117,6 +121,12 @@
   <div class="btns"><button class="btn" id="qskip" type="button">Not now</button><button class="btn pri" id="qsave" type="button">Save rating</button></div>
 </form></dialog>
 
+<dialog id="pdlg"><form method="dialog" class="grid">
+  <div class="ehead"><img id="pimg" class="fp hide" alt=""><div><h2 id="pt">Start</h2><p class="src" id="psub"></p></div></div>
+  <div class="pfopts" id="popts"></div>
+  <label>Something else<input id="pother" maxlength="60" autocomplete="off" placeholder="Type a platform"></label>
+  <div class="btns"><button class="btn" id="pskip" type="button">Skip</button><button class="btn pri" id="pgo" type="button" disabled>Start</button></div>
+</form></dialog>
 <dialog id="ddlg"><form method="dialog" class="grid">
   <div class="top"><h2>Duplicates</h2><button class="btn" id="dx" type="button">Done</button></div>
   <p class="src">Merge keeps the furthest-along status, the latest rating, every watched episode and all notes. Keep this one deletes the others. Each can be undone.</p>
