@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://upload.wikimedia.org https://static.tvmaze.com; manifest-src 'self'; worker-src 'self'; connect-src https://en.wikipedia.org https://api.tvmaze.com https://upload.wikimedia.org https://static.tvmaze.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://upload.wikimedia.org https://static.tvmaze.com https://image.tmdb.org; manifest-src 'self'; worker-src 'self'; connect-src https://api.themoviedb.org https://en.wikipedia.org https://api.tvmaze.com https://upload.wikimedia.org https://static.tvmaze.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#121216">
@@ -90,14 +90,22 @@
     <div id="imps"></div>
   </section>
   <section class="grid">
+    <h3>Where to watch</h3>
+    <p class="src">Each TV show's Episodes screen can show where it streams, is free, or can be rented or bought in your country, from TMDB (streaming data by JustWatch). It needs a free TMDB API key: create an account at themoviedb.org, open Settings → API, request a key, then paste the <b>API Key</b> or <b>API Read Access Token</b> here. The key stays on this phone and isn't included in backups.</p>
+    <label>TMDB API key<input id="wkey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your key or read access token"></label>
+    <label>Country<select id="wcc"></select></label>
+    <div class="btns"><button class="btn pri" id="wsave" type="button">Save</button><button class="btn hide" id="wclr" type="button">Remove key</button></div>
+    <p class="src" id="wstat"></p>
+  </section>
+  <section class="grid">
     <h3>Privacy</h3>
-    <p class="src">Your entries are never sent anywhere. Two things leave the phone: what you type in the Title box, sent to Wikipedia to suggest titles, and the names or IMDb IDs of TV shows in your log, sent to TVmaze to get their seasons and episodes. Titles are also looked up on Wikipedia to find posters, and each poster is downloaded once from Wikipedia or TVmaze. None of them sees what you watched, rated or wrote.</p>
+    <p class="src">Your entries are never sent anywhere. Two things leave the phone: what you type in the Title box, sent to Wikipedia to suggest titles, and the names or IMDb IDs of TV shows in your log, sent to TVmaze to get their seasons and episodes. Titles are also looked up on Wikipedia to find posters, and each poster is downloaded once from Wikipedia or TVmaze. If you add a TMDB key, the IMDb IDs or names of TV shows you open are also sent to TMDB to find where they stream. None of them sees what you watched, rated or wrote.</p>
   </section>
 </form></dialog>
 
 <dialog id="edlg"><form method="dialog" class="grid">
   <div class="top"><h2 id="et">Episodes</h2><button class="btn" id="ex" type="button">Done</button></div>
-  <div class="ehead"><img id="eimg" class="fp hide" alt=""><div id="einfo"></div></div><p class="src" id="eprog"></p><progress id="epb" max="1" value="0"></progress>
+  <div class="ehead"><img id="eimg" class="fp hide" alt=""><div id="einfo"></div></div><p class="src" id="eprog"></p><progress id="epb" max="1" value="0"></progress><div id="ewp" class="wp"></div>
   <div id="enext" class="btns"></div>
   <div id="eseas"></div>
   <div class="btns"><button class="btn" id="eadds" type="button">+ Add season</button><button class="btn" id="eedit" type="button">Edit details</button></div>
