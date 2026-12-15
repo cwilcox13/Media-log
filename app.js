@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="81";
+const VERSION="82";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -272,23 +272,45 @@ function drawBn(id,el){
 /* ---- recommendations (TV): TMDB's "recommended" shows for the ones you rated highest.
    TMDB sees which shows those are, never the ratings. Kept on this device for 3 days. ---- */
 let recs=null,recBusy=false,recErr="",recHide=new Set();
+/* liked shows (4–5 out of 5, or 3s when there are few) steer towards; shows rated 1–2 steer away */
 const recSeeds=()=>{const r=[...items.entries()].filter(([,x])=>x.type==="show"&&x.s>0).sort((a,b)=>b[1].s-a[1].s||b[1].up-a[1].up);
-  const top=r.filter(([,x])=>x.s>=4);return (top.length>=3?top:r.filter(([,x])=>x.s>=3)).slice(0,12)};
+  const top=r.filter(([,x])=>x.s>=4);return (top.length>=3?top:r.filter(([,x])=>x.s>=3)).slice(0,20)};
+const recNeg=()=>[...items.entries()].filter(([,x])=>x.type==="show"&&x.s>0&&x.s<=2).slice(0,8);
 /* the log entry a recommendation is, matched by TMDB id or title */
 function recMatch(r){for(const [id,x] of items)if(x.type==="show"&&((x.wp&&x.wp.id===r.id)||nameKey(x.t)===nameKey(r.n)||(x.tv&&nameKey(x.tv.name)===nameKey(r.n))))return id;return null}
+/* TMDB TV genres that are rarely what you mean unless you already watch them: reality, talk, news, kids, soap */
+const RG_NICHE=new Set([10764,10767,10763,10762,10766]);
+async function recSeedData(id,x){
+  let tid=x.wp&&x.wp.id;if(!tid){tid=await tmdbId({...x,type:"show"});if(tid){const cur=items.get(id);if(cur&&!cur.wp){const y=clean({...cur,wp:{id:tid,c:wCC||"US",at:1}});items.set(id,y);put(id,y)}}}
+  if(!tid)return null;
+  const j=await tmdb("/tv/"+tid+"?append_to_response=recommendations,similar");if(!j)return null;
+  const list=(a,n)=>((a&&a.results)||[]).slice(0,n);
+  return {tid,g:(j.genres||[]).map(g=>g.id),lang:j.original_language||"",rec:list(j.recommendations,20),sim:list(j.similar,10)}}
 async function buildRecs(){
   if(recBusy||!wKey)return;recBusy=true;recErr="";drawRecs();
-  try{const seeds=recSeeds(),pool=new Map();let done=0;
-    for(const [id,x] of seeds){
-      let tid=x.wp&&x.wp.id;if(!tid){tid=await tmdbId({...x,type:"show"});if(tid){const cur=items.get(id);if(cur&&!cur.wp){const y=clean({...cur,wp:{id:tid,c:wCC||"US",at:1}});items.set(id,y);put(id,y)}}}
-      if(!tid)continue;
-      const j=await tmdb("/tv/"+tid+"/recommendations?page=1"),list=((j&&j.results)||[]).slice(0,20);
-      const w=Math.pow(x.s,2);
-      list.forEach((r,i)=>{if(!r||!r.id||!r.name)return;const e=pool.get(r.id)||{id:r.id,n:String(r.name).slice(0,200),y:String(r.first_air_date||"").slice(0,10),
-          p:/^\/[\w.-]{1,80}$/.test(r.poster_path||"")?r.poster_path:"",o:String(r.overview||"").slice(0,400),v:+r.vote_average||0,sc:0,why:[]};
-        e.sc+=w*(1-i/25);if(e.why.length<3&&!e.why.some(t=>t[0]===x.t))e.why.push([x.t,x.s]);pool.set(r.id,e)});
-      done++;await sleep(120)}
-    recs={at:Date.now(),seeds:done,l:[...pool.values()].sort((a,b)=>b.sc-a.sc).slice(0,60)};
+  try{const seeds=recSeeds(),pool=new Map(),gW=new Map(),langs=new Map(),used=[];let n=0;
+    const data=[];
+    for(const [id,x] of seeds){const d=await recSeedData(id,x);if(d){data.push([x,d]);used.push(x.t)}await sleep(120)}
+    /* what you like: genres and languages of your favourites, weighted by rating */
+    for(const [x,d] of data){const w=x.s-2;for(const g of d.g)gW.set(g,(gW.get(g)||0)+w);if(d.lang)langs.set(d.lang,(langs.get(d.lang)||0)+w)}
+    const gTot=[...gW.values()].reduce((a,b)=>a+b,0)||1,lTot=[...langs.values()].reduce((a,b)=>a+b,0)||1;
+    const add=(x,r,i,base,why)=>{if(!r||!r.id||!r.name)return;
+      const e=pool.get(r.id)||{id:r.id,n:String(r.name).slice(0,200),y:String(r.first_air_date||"").slice(0,10),p:/^\/[\w.-]{1,80}$/.test(r.poster_path||"")?r.poster_path:"",
+        o:String(r.overview||"").slice(0,400),v:+r.vote_average||0,vc:+r.vote_count||0,g:r.genre_ids||[],l:r.original_language||"",sc:0,hits:0,why:[]};
+      e.sc+=base*(1-i/30);if(why){e.hits++;if(e.why.length<3&&!e.why.some(t=>t[0]===x.t))e.why.push([x.t,x.s])}pool.set(r.id,e)};
+    for(const [x,d] of data){const w=Math.pow(x.s-1,2);d.rec.forEach((r,i)=>add(x,r,i,w,1));d.sim.forEach((r,i)=>add(x,r,i,w*.4,0))}
+    /* shows you rated low pull their recommendations down */
+    for(const [id,x] of recNeg()){const d=await recSeedData(id,x).catch(()=>null);if(d)d.rec.forEach((r,i)=>{const e=pool.get(r.id);if(e)e.sc-=4*(1-i/30)});await sleep(120)}
+    for(const e of pool.values()){
+      const gm=e.g.length?e.g.reduce((a,g)=>a+(gW.get(g)||0),0)/gTot:0;   /* how much it matches the genres you like */
+      const niche=e.g.some(g=>RG_NICHE.has(g)&&!gW.has(g));
+      const lang=e.l&&!langs.has(e.l)?.55:1;
+      const qual=e.vc<25?.35:Math.min(1.15,Math.max(.5,(e.v-5)/3));          /* well rated by viewers */
+      const agree=1+.35*(e.hits-1);                                           /* suggested by several favourites */
+      e.score=e.sc*(.45+Math.min(1,gm*1.6))*lang*qual*agree*(niche?.15:1)}
+    const l=[...pool.values()].filter(e=>e.score>0&&e.why.length).sort((a,b)=>b.score-a.score).slice(0,60)
+      .map(({id,n,y,p,o,v,why})=>({id,n,y,p,o,v,why,sc:0}));
+    recs={ver:2,at:Date.now(),seeds:data.length,used:used.slice(0,20),l};
     await metaSet("recs:show",recs).catch(()=>{})}
   catch(e){recErr=e.message==="badkey"?"badkey":navigator.onLine?"failed":"offline"}
   finally{recBusy=false;drawRecs()}}
@@ -301,7 +323,7 @@ function drawRecs(){
   if(!recs){$("xnote").textContent=recBusy?"Finding shows like the ones you rated highest…":err||"";el.innerHTML=recBusy||err?"":"";if(!recBusy&&err)$("xnote").innerHTML=esc(err)+' <button class="lnk" type="button" data-x="refresh">Try again</button>';return}
   /* in progress, finished or dropped shows are left out; ones already on Up next stay, marked */
   const rows=recs.l.filter(r=>!recHide.has(r.id)).map(r=>{const id=recMatch(r),x=id&&items.get(id);return {r,id,x}}).filter(o=>!o.x||o.x.st==="want").slice(0,40);
-  $("xnote").innerHTML=`Based on the ${recs.seeds} TV show${recs.seeds===1?"":"s"} you rated highest · from TMDB · updated ${esc(nice(new Date(recs.at).toISOString().slice(0,10)))}${recBusy?" · refreshing…":""} ${err?esc(err)+" ":""}<button class="lnk" type="button" data-x="refresh">Refresh</button>`;
+  $("xnote").innerHTML=`Based on the ${recs.seeds} TV show${recs.seeds===1?"":"s"} you rated highest${recs.used&&recs.used.length?` (<button class="lnk" type="button" data-x="seeds">which?</button>)`:""}<span class="hide" id="xseeds">: ${esc((recs.used||[]).join(", "))}</span> · from TMDB · updated ${esc(nice(new Date(recs.at).toISOString().slice(0,10)))}${recBusy?" · refreshing…":""} ${err?esc(err)+" ":""}<button class="lnk" type="button" data-x="refresh">Refresh</button>`;
   el.innerHTML=rows.length?rows.map(({r,x})=>`<div class="rec${x?" onlist":""}">
     ${r.p?`<img class="fp" src="https://image.tmdb.org/t/p/w185${esc(r.p)}" alt="" loading="lazy">`:'<div class="fp tag">TV</div>'}
     <div class="recb"><h3>${esc(r.n)}${r.y?` <small>${esc(r.y.slice(0,4))}</small>`:""}</h3>
@@ -317,6 +339,7 @@ $("xdlg").addEventListener("click",async e=>{if(e.target===$("xdlg")){$("xdlg").
   const b=e.target.closest("[data-x]");if(!b)return;const k=b.dataset.x;
   if(k==="set"){$("xdlg").close();$("set").click();return}
   if(k==="refresh"){buildRecs();return}
+  if(k==="seeds"){$("xseeds").classList.toggle("hide");return}
   const r=recs&&recs.l.find(r=>r.id===+b.dataset.id);if(!r)return;
   if(k==="hide"){recHide.add(r.id);metaSet("recHide",[...recHide]).catch(()=>{});drawRecs();
     toast("Hidden “"+r.n.slice(0,30)+"”",()=>{recHide.delete(r.id);metaSet("recHide",[...recHide]).catch(()=>{});drawRecs()});return}
@@ -1532,7 +1555,7 @@ function drawGm(id){
     ready=true;$("add").disabled=false;render();showBackup();
     finishCaughtUp();queueStale();document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()}});window.addEventListener("online",()=>{if(!tvBusy)queueStale();if(!pBusy)queueAllPosters()});
     loadPosters().then(()=>{render();queueAllPosters()});
-    metaGet("recs:show").then(v=>{if(v&&Array.isArray(v.l)&&+v.at>0)recs={at:+v.at,seeds:+v.seeds||0,l:v.l.filter(r=>r&&+r.id>0&&r.n).map(r=>({id:+r.id,n:String(r.n).slice(0,200),y:/^\d{4}(-\d{2}-\d{2})?$/.test(r.y||"")?r.y:"",p:/^\/[\w.-]{1,80}$/.test(r.p||"")?r.p:"",o:String(r.o||"").slice(0,400),v:+r.v||0,sc:+r.sc||0,why:(Array.isArray(r.why)?r.why:[]).slice(0,3).map(w=>[String(w[0]).slice(0,200),+w[1]||0])}))}}).catch(()=>{});
+    metaGet("recs:show").then(v=>{if(v&&v.ver===2&&Array.isArray(v.l)&&+v.at>0)recs={at:+v.at,seeds:+v.seeds||0,used:(Array.isArray(v.used)?v.used:[]).slice(0,20).map(t=>String(t).slice(0,200)),l:v.l.filter(r=>r&&+r.id>0&&r.n).map(r=>({id:+r.id,n:String(r.n).slice(0,200),y:/^\d{4}(-\d{2}-\d{2})?$/.test(r.y||"")?r.y:"",p:/^\/[\w.-]{1,80}$/.test(r.p||"")?r.p:"",o:String(r.o||"").slice(0,400),v:+r.v||0,sc:+r.sc||0,why:(Array.isArray(r.why)?r.why:[]).slice(0,3).map(w=>[String(w[0]).slice(0,200),+w[1]||0])}))}}).catch(()=>{});
     metaGet("recHide").then(v=>{if(Array.isArray(v))recHide=new Set(v.map(Number).filter(n=>n>0))}).catch(()=>{});
     metaGet("dupIgnore").then(v=>{if(Array.isArray(v))dupIgnore=new Set(v.filter(x=>typeof x==="string"))}).catch(()=>{});
     metaGet("imports").then(v=>{if(Array.isArray(v))importLog=v.filter(l=>l&&typeof l.id==="string")}).catch(()=>{});
