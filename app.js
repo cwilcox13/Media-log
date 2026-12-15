@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="68";
+const VERSION="69";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -238,7 +238,7 @@ function finishCaughtUp(){const ch=[];for(const [id,x] of items){if(x.type!=="sh
 const watch=(k,d)=>y=>{y.w[k]=d;if(y.st==="want")y.st="doing";autoFinish(y)};
 /* platforms you read or play on, offered when you start a book, game or manga */
 const PLAT={
-  book:{q:"Reading on",verb:"reading",o:["Print","Kindle","Apple Books","Kobo","Google Play Books","Libby","Audible","Library book"]},
+  book:{q:"Reading on",verb:"reading",o:["Print","Kindle","Nook","Apple Books","Kobo","Google Play Books","Libby","Audible","Library book"]},
   manga:{q:"Reading on",verb:"reading",o:["Print","MANGA Plus","VIZ / Shonen Jump","K MANGA","Azuki","Webtoon","BookWalker","Kindle","Comikey"]},
   game:{q:"Playing on",verb:"playing",o:["Nintendo Switch 2","Nintendo Switch","PlayStation 5","PlayStation 4","Xbox Series X|S","Xbox One","Steam","Steam Deck","iPhone / iPad","Android","Mac"]}};
 const GMAP=[[/^microsoft windows$|^windows$|^pc$/i,"Steam"],[/^macos$|^mac os/i,"Mac"],[/^ios$|^ipados$/i,"iPhone / iPad"],[/^xbox series/i,"Xbox Series X|S"],[/^nintendo switch 2$/i,"Nintendo Switch 2"]];
@@ -1265,7 +1265,7 @@ function drawMl(id){
 
 /* ---- where to read books: Open Library for free reading or borrowing, plus store searches ---- */
 let bErr="";const bBusy=new Set();
-const BSTORE=[["Kindle",q=>"https://www.amazon.com/s?i=digital-text&k="+q],["Apple Books",q=>"https://books.apple.com/us/search?term="+q],["Kobo",q=>"https://www.kobo.com/search?query="+q],
+const BSTORE=[["Kindle",q=>"https://www.amazon.com/s?i=digital-text&k="+q],["Nook",q=>"https://www.barnesandnoble.com/s/"+q],["Apple Books",q=>"https://books.apple.com/us/search?term="+q],["Kobo",q=>"https://www.kobo.com/search?query="+q],
   ["Google Play Books",q=>"https://play.google.com/store/search?c=books&q="+q],["Libby / OverDrive (library)",q=>"https://www.overdrive.com/search?q="+q],["Audible",q=>"https://www.audible.com/search?keywords="+q]];
 const bkStale=x=>!x.bk||Date.now()-x.bk.at>30*864e5;
 async function ensureBk(id,force){
