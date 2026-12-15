@@ -40,7 +40,7 @@
 <dialog id="dlg"><form id="f" method="dialog">
   <h2 id="dt">Add entry</h2>
   <div class="field"><label for="ft">Title</label><span class="src">Start typing: movies, TV, books, manga and games are suggested</span><input id="ft" required maxlength="200" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sug"><ul id="sug" role="listbox" class="hide" aria-label="Suggestions"></ul><p id="sugsrc" class="src hide"></p></div>
-  <div class="prow"><img id="fpimg" class="fp hide" alt="Poster"><div class="grid"><span class="src" id="fpnote"></span><div class="btns"><label class="btn">Choose image<input type="file" id="fpfile" accept="image/*" class="hide"></label><button class="btn hide" id="fprm" type="button">Remove</button></div></div></div>
+  <div class="prow"><img id="fpimg" class="fp hide" alt="Poster"><div class="grid"><span class="src" id="fpnote"></span><div class="btns"><label class="btn">Choose image<input type="file" id="fpfile" accept="image/*" class="hide"></label><button class="btn hide" id="fprm" type="button">Remove</button></div></div></div><div id="ftm" class="wp"></div>
   <div class="row">
     <label>Type<select id="fy"></select><span class="src">Set for you when you pick a suggestion</span></label>
     <label>Status<select id="fst"><option value="want">Want to</option><option value="doing">In progress</option><option value="done">Finished</option><option value="drop">Dropped</option></select></label>
@@ -91,7 +91,7 @@
   </section>
   <section class="grid">
     <h3>Where to watch</h3>
-    <p class="src">Each TV show's Episodes screen can show where it streams, is free, or can be rented or bought in your country right now, from TMDB (streaming data by JustWatch). It needs a free TMDB API key: create an account at themoviedb.org, open Settings → API, request a key, then paste the <b>API Key</b> or <b>API Read Access Token</b> here. The key stays on this phone and isn't included in backups.</p>
+    <p class="src">Each TV show and movie can show where it streams, is free, or can be rented or bought in your country right now, from TMDB (streaming data by JustWatch). It needs a free TMDB API key: create an account at themoviedb.org, open Settings → API, request a key, then paste the <b>API Key</b> or <b>API Read Access Token</b> here. The key stays on this phone and isn't included in backups.</p>
     <label>TMDB API key<input id="wkey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your key or read access token"></label>
     <label>Country<select id="wcc"></select></label>
     <div class="btns"><button class="btn pri" id="wsave" type="button">Save</button><button class="btn hide" id="wclr" type="button">Remove key</button></div>
@@ -99,7 +99,7 @@
   </section>
   <section class="grid">
     <h3>Privacy</h3>
-    <p class="src">Your entries are never sent anywhere. Two things leave the phone: what you type in the Title box, sent to Wikipedia to suggest titles, and the names or IMDb IDs of TV shows in your log, sent to TVmaze to get their seasons and episodes. Titles are also looked up on Wikipedia to find posters, and each poster is downloaded once from Wikipedia or TVmaze. If you add a TMDB key, the IMDb IDs or names of TV shows you open are also sent to TMDB to find where they stream. None of them sees what you watched, rated or wrote.</p>
+    <p class="src">Your entries are never sent anywhere. Two things leave the phone: what you type in the Title box, sent to Wikipedia to suggest titles, and the names or IMDb IDs of TV shows in your log, sent to TVmaze to get their seasons and episodes. Titles are also looked up on Wikipedia to find posters, and each poster is downloaded once from Wikipedia or TVmaze. If you add a TMDB key, the IMDb IDs or names of TV shows and movies you open are also sent to TMDB to find where they stream. None of them sees what you watched, rated or wrote.</p>
   </section>
 </form></dialog>
 

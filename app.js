@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="57";
+const VERSION="58";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -186,7 +186,7 @@ function openForm(id){
   const x=id?items.get(id):clean({type:OFFER.some(o=>o[0]===ftype)?ftype:last?last.type:"film",st:TABS[tab][0],d:tab==="done"?today():""});
   $("dt").textContent=id?"Edit entry":"Add entry";typeSetByHand=false;
   $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fsn").value=x.sn;$("fd").value=x.d;$("frd").value=x.rd||(x.type==="show"&&x.tv&&x.tv.pr?x.tv.pr.slice(0,4):"");$("fn").value=x.n;rating=x.s;rType=x.type;drawRate();
-  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();$("dlg").showModal();
+  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();$("dlg").showModal();if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
 }
 $("add").onclick=()=>openForm(null);
 const openItem=id=>{const x=items.get(id);if(x&&x.type==="show")openEps(id);else openForm(id)};
@@ -551,6 +551,7 @@ $("f").onsubmit=async e=>{
   e.preventDefault();
   const old=edit?items.get(edit):null;
   const x=clean({...(old||{}),t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,s5:five($("fy").value)?1:0,c:$("fc").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,rd:$("frd").value.trim(),n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
+  if(old&&(old.t!==x.t||old.type!==x.type))x.wp=null; /* a different title or type: look up where to watch again */
   if(!x.t)return;
   const id=edit||newId();
   const look=x.type==="show"&&(!old||old.type!=="show"||!x.tv||(old.t!==x.t&&!x.im));
@@ -1097,44 +1098,47 @@ async function tmdb(path,key=wKey){
   try{const r=await fetch(u,{headers:v4?{Authorization:"Bearer "+key,Accept:"application/json"}:{Accept:"application/json"},signal:ctl.signal,credentials:"omit",referrerPolicy:"no-referrer"});
     if(r.status===401)throw new Error("badkey");if(!r.ok)throw new Error("http");return await r.json()}
   finally{clearTimeout(tm)}}
+const WPT={show:"tv",film:"movie"}; /* types that get where-to-watch, and TMDB's name for them */
 async function tmdbId(x){
   if(x.wp&&x.wp.id)return x.wp.id;
-  const im=x.im||(x.tv&&x.tv.imdb)||"";
-  if(im){const j=await tmdb("/find/"+im+"?external_source=imdb_id");const r=j&&j.tv_results&&j.tv_results[0];if(r&&r.id)return r.id}
+  const k=WPT[x.type],im=x.im||(x.tv&&x.tv.imdb)||"";
+  if(im){const j=await tmdb("/find/"+im+"?external_source=imdb_id");const r=j&&j[k+"_results"]&&j[k+"_results"][0];if(r&&r.id)return r.id}
   const yr=((x.tv&&x.tv.pr)||x.rd||"").slice(0,4),name=(x.tv&&x.tv.name)||x.t;
-  let j=await tmdb("/search/tv?query="+encodeURIComponent(name)+(yr?"&first_air_date_year="+yr:""));
-  if(!(j&&j.results&&j.results.length)&&yr)j=await tmdb("/search/tv?query="+encodeURIComponent(name));
+  const q="/search/"+k+"?query="+encodeURIComponent(name);
+  let j=await tmdb(q+(yr?(k==="tv"?"&first_air_date_year=":"&year=")+yr:""));
+  if(!(j&&j.results&&j.results.length)&&yr)j=await tmdb(q);
   const r=j&&j.results&&j.results[0];return r&&r.id?r.id:0}
 const wpStale=x=>!x.wp||x.wp.c!==wCC||Date.now()-x.wp.at>3*864e5;
 async function ensureWp(id,force){
-  const x=items.get(id);if(!x||x.type!=="show"||!wKey||wBusy.has(id))return;
+  const x=items.get(id);if(!x||!WPT[x.type]||!wKey||wBusy.has(id))return;
   if(!force&&!wpStale(x))return;
-  if(!navigator.onLine){wErr="offline";if(eid===id)drawTm();return}
-  wBusy.add(id);wErr="";if(eid===id)drawTm();
+  if(!navigator.onLine){wErr="offline";wpRedraw(id);return}
+  wBusy.add(id);wErr="";wpRedraw(id);
   try{const tid=await tmdbId(force?{...x,wp:null}:x);let wp;
     if(!tid)wp={c:wCC,at:Date.now(),none:1};
-    else{const j=await tmdb("/tv/"+tid+"/watch/providers"),res=(j&&j.results&&j.results[wCC])||{};
+    else{const j=await tmdb("/"+WPT[x.type]+"/"+tid+"/watch/providers"),res=(j&&j.results&&j.results[wCC])||{};
       const L=a=>(a||[]).slice().sort((p,q)=>(p.display_priority||0)-(q.display_priority||0)).map(p=>[p.provider_name,p.logo_path]);
       wp={id:tid,c:wCC,at:Date.now(),link:res.link||"",f:L(res.flatrate),fr:L((res.free||[]).concat(res.ads||[])),r:L(res.rent),b:L(res.buy)}}
     const cur=items.get(id);if(cur){const y=clean({...cur,wp});items.set(id,y);await put(id,y)}}
   catch(e){wErr=e.message==="badkey"?"badkey":navigator.onLine?"failed":"offline"}
-  finally{wBusy.delete(id);if(eid===id&&$("edlg").open)drawTm()}}
-function drawTm(){
-  const x=items.get(eid),el=$("etm");if(!x||x.type!=="show"){el.innerHTML="";return}
+  finally{wBusy.delete(id);wpRedraw(id)}}
+function wpRedraw(id){if(eid===id&&$("edlg").open)drawTm();if(edit===id&&$("dlg").open)drawTm(id,$("ftm"))}
+function drawTm(id=eid,el=$("etm")){
+  const x=items.get(id);if(!x||!WPT[x.type]){el.innerHTML="";return}
   const head='<h3>Where to watch</h3>';
   if(!wKey){el.innerHTML=head+'<p class="src">Add a free TMDB key in <button class="lnk" type="button" data-wp="set">Settings → Where to watch</button> to see where this streams.</p>';return}
-  const wp=x.wp&&x.wp.c===wCC?x.wp:null,busy=wBusy.has(eid);
+  const wp=x.wp&&x.wp.c===wCC?x.wp:null,busy=wBusy.has(id);
   const err=wErr==="badkey"?'TMDB didn\'t accept your key. Check it in <button class="lnk" type="button" data-wp="set">Settings</button>.':wErr==="offline"?"You're offline.":wErr?"Couldn't reach TMDB.":"";
   if(!wp){el.innerHTML=head+`<p class="src">${busy?"Finding where to watch in "+esc(ccName(wCC))+"…":esc(err)+' <button class="lnk" type="button" data-wp="refresh">Look up</button>'}</p>`;return}
-  if(wp.none){el.innerHTML=head+`<p class="src">TMDB didn't find this show. ${err} <button class="lnk" type="button" data-wp="refresh">Try again</button></p>`;return}
+  if(wp.none){el.innerHTML=head+`<p class="src">TMDB didn't find this ${x.type==="film"?"movie":"show"}. ${err} <button class="lnk" type="button" data-wp="refresh">Try again</button></p>`;return}
   const chip=p=>`<span class="wpc">${p[1]?`<img src="https://image.tmdb.org/t/p/w92${esc(p[1])}" alt="">`:""}${esc(p[0])}</span>`;
   const grp=(t,a)=>a.length?`<div class="wpr"><small>${t}</small><div class="wpg">${a.map(chip).join("")}</div></div>`:"";
   const any=wp.f.length+wp.fr.length+wp.r.length+wp.b.length;
   el.innerHTML=head+(any?grp("Stream",wp.f)+grp("Free",wp.fr)+grp("Rent",wp.r)+grp("Buy",wp.b):`<p class="src">Not streaming, rentable or for sale in ${esc(ccName(wCC))} right now.</p>`)
     +`<p class="src">${esc(ccName(wCC))} · from TMDB, data by JustWatch · updated ${esc(nice(new Date(wp.at).toISOString().slice(0,10)))}${busy?" · checking…":""} ${err?esc(err)+" ":""}<button class="lnk" type="button" data-wp="refresh">Refresh</button>${wp.link?` · <a class="lnk" href="${esc(wp.link)}" target="_blank" rel="noopener noreferrer">More on TMDB</a>`:""}</p>`}
-$("etm").addEventListener("click",e=>{const b=e.target.closest("[data-wp]");if(!b)return;
-  if(b.dataset.wp==="refresh")ensureWp(eid,true);
-  else if(b.dataset.wp==="set"){$("edlg").close();$("set").click();setTimeout(()=>$("wkey").focus(),100)}});
+for(const [box,dl,cur] of [["etm","edlg",()=>eid],["ftm","dlg",()=>edit]])$(box).addEventListener("click",e=>{const b=e.target.closest("[data-wp]");if(!b)return;
+  if(b.dataset.wp==="refresh")ensureWp(cur(),true);
+  else if(b.dataset.wp==="set"){$(dl).close();$("set").click();setTimeout(()=>$("wkey").focus(),100)}});
 function showWpSettings(){$("wcc").innerHTML=WCC.map(c=>`<option value="${c}">${esc(ccName(c))}</option>`).join("");$("wcc").value=wCC;
   $("wkey").value=wKey;$("wclr").classList.toggle("hide",!wKey);$("wstat").textContent=wKey?"Key saved on this phone.":"No key yet."}
 $("wsave").onclick=async()=>{const k=$("wkey").value.trim(),c=$("wcc").value;
