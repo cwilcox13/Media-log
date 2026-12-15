@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="72";
+const VERSION="73";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -54,7 +54,8 @@ const cleanGm=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date
    none = nothing found, off = you chose the blurred cover, c = your own picture, k = a TMDB key was set when looked up */
 const BNHOST=/^https:\/\/(image\.tmdb\.org|static\.tvmaze\.com|s4\.anilist\.co|(cdn|shared)\.akamai\.steamstatic\.com)\/[^\s"'<>]{1,400}$/;
 const cleanBn=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};
-  if(v.off)return {...o,off:1};if(v.c)return {...o,c:1,b:1};if(v.none)return {...o,none:1,...(v.k?{k:1}:{})};
+  if(v.off||v.c)return null; /* banners are always automatic now */
+  if(v.none)return {...o,none:1,...(v.k?{k:1}:{})};
   return BNHOST.test(v.u||"")?{...o,u:v.u,b:v.b===0?0:1}:null};
 const IMGHOST=/^https:\/\/(upload\.wikimedia\.org|static\.tvmaze\.com)\/[^\s"'<>]{1,500}$/;
 const cleanPi=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};
@@ -256,20 +257,12 @@ function bnRedraw(id){if(eid===id&&$("edlg").open)drawBn(id,$("ebn"));if(edit===
 function drawBn(id,el){
   const x=id&&items.get(id);if(!x){el.classList.add("hide");el.innerHTML="";return}
   const real=bannerOf(id,x),cover=posterOf(id,x),src=real||cover;
-  const own=x.bn&&(x.bn.c||x.bn.off);
-  el.classList.toggle("hide",!src&&!own);el.classList.toggle("blur",!real);el.classList.toggle("empty",!src);if(!src&&!own){el.innerHTML="";return}
-  el.innerHTML=`${src?`<img alt="" src="${esc(src)}">`:""}<div class="bnact"><label class="bnbtn">Change banner<input type="file" accept="image/*" class="hide" data-bnfile></label>${real?'<button type="button" class="bnbtn" data-bn="off">Use cover</button>':""}${own?'<button type="button" class="bnbtn" data-bn="reset">Find banner</button>':""}</div>`;
-  const im=el.querySelector("img");if(im)im.onerror=()=>{
+  el.classList.toggle("hide",!src);el.classList.toggle("blur",!real);if(!src){el.innerHTML="";return}
+  el.innerHTML=`<img alt="" src="${esc(src)}">`;
+  const im=el.querySelector("img");im.onerror=()=>{
     /* not every Steam game has the wide art: fall back to its header, then to the cover */
     if(/library_hero\.jpg$/.test(im.src)){im.src=im.src.replace("library_hero.jpg","header.jpg");return}
     if(cover&&im.src!==cover){el.classList.add("blur");im.onerror=null;im.src=cover}else el.classList.add("hide")}}
-for(const [bx,cur] of [["ebn",()=>eid],["fbn",()=>edit]]){
-  $(bx).addEventListener("click",async e=>{const b=e.target.closest("[data-bn]");if(!b)return;e.preventDefault();const id=cur();if(!id)return;
-    if(b.dataset.bn==="off"){setBanner(id,null);imgDel(["bn:"+id]).catch(()=>{});await patchItem(id,{bn:{off:1,at:Date.now()}});bnRedraw(id)}
-    else{setBanner(id,null);imgDel(["bn:"+id]).catch(()=>{});await patchItem(id,{bn:null});bnRedraw(id);ensureBn(id)}});
-  $(bx).addEventListener("change",async e=>{const f=e.target.closest("[data-bnfile]");if(!f||!f.files[0])return;const id=cur(),file=f.files[0];f.value="";
-    if(!id||!/^image\//.test(file.type)){toast("That isn't an image");return}if(file.size>8e6){toast("That image is too large (over 8 MB)");return}
-    await imgPut("bn:"+id,file);setBanner(id,file);await patchItem(id,{bn:{c:1,b:1,at:Date.now()}});bnRedraw(id)})}
 
 /* ---- TV tracking. Watched episodes live only on this device. Show details and episode lists come from
    TVmaze (api.tvmaze.com): only the show's IMDb ID or name is sent, never what you watched or rated. ---- */
@@ -665,7 +658,7 @@ $("f").onsubmit=async e=>{
   e.preventDefault();
   const old=edit?items.get(edit):null;
   const x=clean({...(old||{}),t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,s5:five($("fy").value)?1:0,c:$("fc").value,pf:$("fpf").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,rd:$("frd").value.trim(),n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
-  if(old&&(old.t!==x.t||old.type!==x.type||old.c!==x.c)){x.wp=null;x.ml=null;x.bk=null;x.gm=null;if(!(old.bn&&(old.bn.c||old.bn.off))&&(old.t!==x.t||old.type!==x.type))x.bn=null} /* a different title or type: look up where to watch again */
+  if(old&&(old.t!==x.t||old.type!==x.type||old.c!==x.c)){x.wp=null;x.ml=null;x.bk=null;x.gm=null;if((old.t!==x.t||old.type!==x.type))x.bn=null} /* a different title or type: look up where to watch again */
   if(!x.t)return;
   const id=edit||newId();
   const look=x.type==="show"&&(!old||old.type!=="show"||!x.tv||(old.t!==x.t&&!x.im));
