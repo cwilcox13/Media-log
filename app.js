@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="65";
+const VERSION="66";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -162,7 +162,7 @@ function render(){
   $("list").innerHTML=a.slice(0,shown).map(([id,x])=>{const T=TYPES.find(t=>t[0]===x.type),tv=tvBits(id,x);return `${head(x)}<div class="item" data-id="${esc(id)}" tabindex="0" role="button"><div class="sw">
     ${posterOf(id,x)?`<div class="tag poster" aria-hidden="true"><img src="${esc(posterOf(id,x))}" alt=""></div>`:`<div class="tag" aria-hidden="true">${T[2]}</div>`}<h2>${esc(x.t)}</h2>
     <div class="meta">${(""+(rel(x)?" · "+esc(rel(x).slice(0,4)):"")+(x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):"")+" · "+ST[x.st]).replace(/^ · /,"")}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""}${tv[0]}${x.st==="done"&&!x.s?`<button class="nx" type="button" data-rate="${esc(id)}">Rate</button>`:""} ${x.s?`<span class="score" aria-label="Rated ${score(x.s)} out of 10">${score(x.s)}</span>`:""}</div>
-    ${tv[1]}${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div><button class="sdel" type="button" data-del="${esc(id)}" tabindex="-1">Delete</button></div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
+    ${x.st==="want"&&!/data-nx=/.test(tv[1])?`<button class="nx" type="button" data-start="${esc(id)}" aria-label="Start ${esc(x.t)}">▶ Start</button>`:""}${tv[1]}${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div><button class="sdel" type="button" data-del="${esc(id)}" tabindex="-1">Delete</button></div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
   for(const im of $("list").querySelectorAll(".tag img")){const o=keep.get(im.getAttribute("src"));if(o&&o!==im){keep.delete(im.getAttribute("src"));im.replaceWith(o)}}
   if(moreObs){moreObs.disconnect();if($("more"))moreObs.observe($("more"))}
   /* the numbers describe what's on screen: this tab and category (or search) */
@@ -205,7 +205,7 @@ function openForm(id){
 }
 $("add").onclick=()=>openForm(null);
 const openItem=id=>{const x=items.get(id);if(x&&x.type==="show")openEps(id);else openForm(id)};
-$("list").onclick=e=>{if(e.target.id==="more"){showMore();return}const nb=e.target.closest("[data-nx]");if(nb){quickMark(nb.dataset.nx);return}const rb=e.target.closest("[data-rate]");if(rb){openRate(rb.dataset.rate);return}const it=e.target.closest(".item");if(it)openItem(it.dataset.id)};
+$("list").onclick=e=>{if(e.target.id==="more"){showMore();return}const nb=e.target.closest("[data-nx]");if(nb){quickMark(nb.dataset.nx);return}const sb=e.target.closest("[data-start]");if(sb){startItem(sb.dataset.start);return}const rb=e.target.closest("[data-rate]");if(rb){openRate(rb.dataset.rate);return}const it=e.target.closest(".item");if(it)openItem(it.dataset.id)};
 $("list").onkeydown=e=>{if(e.target.closest("button"))return;if(e.key==="Enter"||e.key===" "){const it=e.target.closest(".item");if(it){e.preventDefault();openItem(it.dataset.id)}}};
 
 /* ---- TV tracking. Watched episodes live only on this device. Show details and episode lists come from
@@ -235,6 +235,9 @@ function autoFinish(y){if(y.type==="show"&&y.tv&&y.tv.st==="Ended"&&y.st!=="done
 function finishCaughtUp(){const ch=[];for(const [id,x] of items){if(x.type!=="show")continue;const y=clean({...x,w:{...x.w}});autoFinish(y);if(y.st!==x.st){items.set(id,y);ch.push({id,...y,was:[x.st,x.d]})}}
   if(ch.length){render();dbPutMany(ch.map(({was,...r})=>r)).catch(()=>{});toast("Marked "+ch.length+(ch.length===1?" ended show":" ended shows")+" you're caught up on as Finished",async()=>{for(const r of ch){const x=items.get(r.id);if(!x)continue;const y=clean({...x,st:r.was[0],d:r.was[1]});items.set(r.id,y);await put(r.id,y)}render()},8000)}}
 const watch=(k,d)=>y=>{y.w[k]=d;if(y.st==="want")y.st="doing";autoFinish(y)};
+function startItem(id){const x=items.get(id);if(!x||x.st!=="want")return;const y=clean({...x,st:"doing",up:Date.now()});
+  items.set(id,y);render();put(id,y);
+  toast("Started “"+x.t.slice(0,30)+"”. Moved to In progress",()=>{items.set(id,x);render();put(id,x)})}
 async function quickMark(id){const x=items.get(id);const p=x&&progress(x);if(!p||!p.next)return;const k=epKey(...p.next);
   const y0=await changeShow(id,watch(k,today()));const y=items.get(id);
   toast("Watched "+epName(...p.next)+" of “"+x.t.slice(0,30)+"”"+(y.st==="done"&&x.st!=="done"?". That's the last one: marked Finished":tabOf(y)!==tabOf(x)?". Moved to "+TABN[tabOf(y)]:""),()=>{items.set(id,x);render();put(id,x)})}
