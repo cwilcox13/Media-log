@@ -172,3 +172,17 @@ a.wpc:active{transform:translateY(1px)}
 .pfopts .chip{font-size:15px}
 /* the rating sits on the right like the buttons, at the same size */
 .side .nx.score{background:var(--accg);color:var(--acci);box-shadow:0 2px 5px #0008;font-weight:700;display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 12px;border:0;font-size:16px;cursor:default}
+/* banner across the top of an entry's screen */
+.banner{position:relative;aspect-ratio:16/7;max-height:240px;margin:0 -20px;overflow:hidden;background:#000}
+#fbn{margin-top:-20px}
+.banner>img{width:100%;height:100%;object-fit:cover;display:block}
+.banner.blur>img{filter:blur(16px) brightness(.65) saturate(1.2);transform:scale(1.3)}
+.banner::after{content:"";position:absolute;left:0;right:0;bottom:0;height:55%;background:linear-gradient(#0000,var(--card));pointer-events:none}
+.bnact{position:absolute;right:10px;top:10px;display:flex;gap:6px;z-index:1}
+.bnbtn{font-size:12px;font-weight:600;padding:5px 10px;border-radius:99px;background:#000b;color:#fff;border:1px solid #fff3;cursor:pointer;min-height:0}
+.banner:not(.hide):not(.empty)+.ehead:has(#eimg:not(.hide)){margin-top:-52px;position:relative;z-index:1}
+.banner:not(.hide)+.ehead #eimg{box-shadow:0 6px 18px #000c}
+#fbn:not(.hide):not(.empty)+h2{margin-top:-44px;position:relative;z-index:1;text-shadow:0 2px 12px #000}
+.banner.empty{aspect-ratio:auto;height:56px;background:var(--card)}
+.banner.empty::after{display:none}
+.banner.empty+.ehead{margin-top:0}

@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="71";
+const VERSION="72";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -41,7 +41,7 @@ const cleanWp=v=>{if(!v||typeof v!=="object"||!/^[A-Z]{2}$/.test(v.c||""))return
 /* where to read (AniList): id, when, page, matched title, links [site, url, language, kind R=read / I=official info] */
 const cleanMl=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};if(!(+v.id>0))return null;
   const U=u=>/^https:\/\/[^\s"'<>]{3,400}$/.test(u||"")?u:"";
-  return {...o,id:Math.floor(+v.id),url:U(v.url),t:String(v.t||"").slice(0,200),l:(Array.isArray(v.l)?v.l:[]).slice(0,30).filter(x=>Array.isArray(x)&&x[0]&&U(x[1])).map(x=>[String(x[0]).slice(0,60),x[1],String(x[2]||"").slice(0,30),x[3]==="I"?"I":"R"])}};
+  return {...o,id:Math.floor(+v.id),url:U(v.url),t:String(v.t||"").slice(0,200),l:(Array.isArray(v.l)?v.l:[]).slice(0,30).filter(x=>Array.isArray(x)&&x[0]&&U(x[1])).map(x=>[String(x[0]).slice(0,60),x[1],String(x[2]||"").slice(0,30),x[3]==="I"?"I":"R"]),...("bn" in v?{bn:BNHOST.test(v.bn||"")?v.bn:""}:{})}};
 /* where to read books (Open Library): work key, how it can be read online (public / borrowable), an Internet Archive id, a lending edition */
 const cleanBk=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};
   if(!/^\/works\/OL\d+W$/.test(v.key||""))return null;
@@ -50,6 +50,12 @@ const cleanBk=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date
 const cleanGm=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};if(!/^Q\d{1,12}$/.test(v.id||""))return null;
   return {...o,id:v.id,t:String(v.t||"").slice(0,200),pl:(Array.isArray(v.pl)?v.pl:[]).slice(0,30).map(x=>String(x).slice(0,60)).filter(Boolean),
     st:(Array.isArray(v.st)?v.st:[]).slice(0,20).filter(x=>Array.isArray(x)&&x[0]&&/^https:\/\/[^\s"'<>]{3,400}$/.test(x[1]||"")).map(x=>[String(x[0]).slice(0,40),x[1]])}};
+/* banner: a wide image for the top of an entry's screen. u = where it came from, b = 1 saved here / 0 shown from there,
+   none = nothing found, off = you chose the blurred cover, c = your own picture, k = a TMDB key was set when looked up */
+const BNHOST=/^https:\/\/(image\.tmdb\.org|static\.tvmaze\.com|s4\.anilist\.co|(cdn|shared)\.akamai\.steamstatic\.com)\/[^\s"'<>]{1,400}$/;
+const cleanBn=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};
+  if(v.off)return {...o,off:1};if(v.c)return {...o,c:1,b:1};if(v.none)return {...o,none:1,...(v.k?{k:1}:{})};
+  return BNHOST.test(v.u||"")?{...o,u:v.u,b:v.b===0?0:1}:null};
 const IMGHOST=/^https:\/\/(upload\.wikimedia\.org|static\.tvmaze\.com)\/[^\s"'<>]{1,500}$/;
 const cleanPi=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};
   if(v.own)return {...o,own:1,b:1,off:1};if(v.none)return {...o,none:1,...(v.off?{off:1}:{})};
@@ -75,6 +81,7 @@ const clean=o=>({
   ml:cleanMl(o.ml),
   bk:cleanBk(o.bk),
   gm:cleanGm(o.gm),
+  bn:cleanBn(o.bn),
   tv:cleanTv(o.tv),
   pi:cleanPi(o.pi),
   at:+o.at||Date.now(),
@@ -200,14 +207,69 @@ function openForm(id){
   edit=id;
   const last=[...items.values()].filter(v=>OFFER.some(o=>o[0]===v.type)).sort((a,b)=>b.up-a.up)[0];
   const x=id?items.get(id):clean({type:OFFER.some(o=>o[0]===ftype)?ftype:last?last.type:"film",st:TABS[tab][0],d:tab==="done"?today():""});
-  $("dt").textContent=id?"Edit entry":"Add entry";typeSetByHand=false;
+  $("dt").textContent=id?x.t:"Add entry";typeSetByHand=false;
   $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fpf").value=x.pf||"";$("fsn").value=x.sn;$("fd").value=x.d;$("frd").value=x.rd||(x.type==="show"&&x.tv&&x.tv.pr?x.tv.pr.slice(0,4):"");$("fn").value=x.n;rating=x.s;rType=x.type;drawRate();
-  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();$("dlg").showModal();if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id&&items.get(id).type==="game"){drawGm(id);ensureGm(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
+  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();drawBn(id,$("fbn"));$("dlg").showModal();if(id)ensureBn(id);if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id&&items.get(id).type==="game"){drawGm(id);ensureGm(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
 }
 $("add").onclick=()=>openForm(null);
 const openItem=id=>{const x=items.get(id);if(x&&x.type==="show")openEps(id);else openForm(id)};
 $("list").onclick=e=>{if(e.target.id==="more"){showMore();return}const nb=e.target.closest("[data-nx]");if(nb){quickMark(nb.dataset.nx);return}const fb=e.target.closest("[data-fin]");if(fb){finishItem(fb.dataset.fin);return}const sb=e.target.closest("[data-start]");if(sb){startItem(sb.dataset.start);return}const rb=e.target.closest("[data-rate]");if(rb){openRate(rb.dataset.rate);return}const it=e.target.closest(".item");if(it)openItem(it.dataset.id)};
 $("list").onkeydown=e=>{if(e.target.closest("button"))return;if(e.key==="Enter"||e.key===" "){const it=e.target.closest(".item");if(it){e.preventDefault();openItem(it.dataset.id)}}};
+
+/* ---- banners: a wide image across the top of an entry's screen, saved on this device like posters.
+   Movies and shows: TMDB backdrop (with your key), shows also TVmaze. Manga: AniList. Games: Steam art.
+   Nothing found: the cover, blurred. ---- */
+const banners=new Map(),bnBusy=new Set(),bnMl=new Set();
+function setBanner(id,blob){const old=banners.get(id);if(old)URL.revokeObjectURL(old);if(blob)banners.set(id,URL.createObjectURL(blob));else banners.delete(id)}
+const bannerOf=(id,x)=>!x.bn||x.bn.off?"":x.bn.b===1?banners.get(id)||"":x.bn.b===0?x.bn.u:"";
+const bnWant=(id,x)=>{const b=x.bn;if(!b)return true;if(b.c||b.off)return false;
+  if(b.none)return Date.now()-b.at>30*864e5||(!b.k&&!!wKey&&!!WPT[x.type]);
+  return b.b===1&&!banners.has(id)};
+async function bnFind(x){
+  if(WPT[x.type]&&wKey){const tid=await tmdbId(x);
+    if(tid){const j=await tmdb("/"+WPT[x.type]+"/"+tid);if(j&&j.backdrop_path)return "https://image.tmdb.org/t/p/w780"+j.backdrop_path}}
+  if(x.type==="show"&&x.tv&&x.tv.id){const r=await fetch("https://api.tvmaze.com/shows/"+encodeURIComponent(x.tv.id)+"/images",{credentials:"omit",referrerPolicy:"no-referrer"});
+    if(r.ok){const a=(await r.json().catch(()=>[]))||[],bg=a.filter(i=>i&&i.type==="background").sort((p,q)=>(q.main?1:0)-(p.main?1:0))[0],rz=bg&&bg.resolutions||{};
+      const u=(rz.medium&&rz.medium.url)||(rz.original&&rz.original.url)||"";if(BNHOST.test(u))return u}}
+  if(x.type==="manga"&&x.ml&&x.ml.bn)return x.ml.bn;
+  if(x.type==="game"&&x.gm&&x.gm.st){const s=x.gm.st.find(s=>/steam/i.test(s[0])),m=s&&s[1].match(/store\.steampowered\.com\/app\/(\d{1,10})/);
+    if(m)return "https://cdn.akamai.steamstatic.com/steam/apps/"+m[1]+"/library_hero.jpg"}
+  return ""}
+async function ensureBn(id){
+  const x=items.get(id);if(!x||bnBusy.has(id)||!bnWant(id,x)||!navigator.onLine)return;
+  /* wait for the lookups a banner depends on */
+  if(x.type==="manga"&&(!x.ml||(!x.ml.none&&!("bn" in x.ml)))){if(x.ml&&!bnMl.has(id)&&!mBusy.has(id)){bnMl.add(id);ensureMl(id,true)}return}
+  if(x.type==="game"&&!x.gm)return;
+  if(x.type==="show"&&!x.tv&&!wKey)return;
+  bnBusy.add(id);
+  try{let url=await bnFind(x);
+    if(!url){await patchItem(id,{bn:{none:1,at:Date.now(),...(wKey?{k:1}:{})}});return}
+    try{let r=await fetch(url,{credentials:"omit",referrerPolicy:"no-referrer"});
+      if(r.status===404&&/library_hero\.jpg$/.test(url)){url=url.replace("library_hero.jpg","header.jpg");r=await fetch(url,{credentials:"omit",referrerPolicy:"no-referrer"})}
+      const b=r.ok?await r.blob():null;
+      if(!b||!/^image\//.test(b.type)||b.size>4e6)throw new Error("not an image");
+      await imgPut("bn:"+id,b);setBanner(id,b);await patchItem(id,{bn:{u:url,b:1,at:Date.now()}})}
+    catch(e){if(!navigator.onLine)throw e;await patchItem(id,{bn:{u:url,b:0,at:Date.now()}})}}
+  catch(e){}
+  finally{bnBusy.delete(id);bnRedraw(id)}}
+function bnRedraw(id){if(eid===id&&$("edlg").open)drawBn(id,$("ebn"));if(edit===id&&$("dlg").open)drawBn(id,$("fbn"))}
+function drawBn(id,el){
+  const x=id&&items.get(id);if(!x){el.classList.add("hide");el.innerHTML="";return}
+  const real=bannerOf(id,x),cover=posterOf(id,x),src=real||cover;
+  const own=x.bn&&(x.bn.c||x.bn.off);
+  el.classList.toggle("hide",!src&&!own);el.classList.toggle("blur",!real);el.classList.toggle("empty",!src);if(!src&&!own){el.innerHTML="";return}
+  el.innerHTML=`${src?`<img alt="" src="${esc(src)}">`:""}<div class="bnact"><label class="bnbtn">Change banner<input type="file" accept="image/*" class="hide" data-bnfile></label>${real?'<button type="button" class="bnbtn" data-bn="off">Use cover</button>':""}${own?'<button type="button" class="bnbtn" data-bn="reset">Find banner</button>':""}</div>`;
+  const im=el.querySelector("img");if(im)im.onerror=()=>{
+    /* not every Steam game has the wide art: fall back to its header, then to the cover */
+    if(/library_hero\.jpg$/.test(im.src)){im.src=im.src.replace("library_hero.jpg","header.jpg");return}
+    if(cover&&im.src!==cover){el.classList.add("blur");im.onerror=null;im.src=cover}else el.classList.add("hide")}}
+for(const [bx,cur] of [["ebn",()=>eid],["fbn",()=>edit]]){
+  $(bx).addEventListener("click",async e=>{const b=e.target.closest("[data-bn]");if(!b)return;e.preventDefault();const id=cur();if(!id)return;
+    if(b.dataset.bn==="off"){setBanner(id,null);imgDel(["bn:"+id]).catch(()=>{});await patchItem(id,{bn:{off:1,at:Date.now()}});bnRedraw(id)}
+    else{setBanner(id,null);imgDel(["bn:"+id]).catch(()=>{});await patchItem(id,{bn:null});bnRedraw(id);ensureBn(id)}});
+  $(bx).addEventListener("change",async e=>{const f=e.target.closest("[data-bnfile]");if(!f||!f.files[0])return;const id=cur(),file=f.files[0];f.value="";
+    if(!id||!/^image\//.test(file.type)){toast("That isn't an image");return}if(file.size>8e6){toast("That image is too large (over 8 MB)");return}
+    await imgPut("bn:"+id,file);setBanner(id,file);await patchItem(id,{bn:{c:1,b:1,at:Date.now()}});bnRedraw(id)})}
 
 /* ---- TV tracking. Watched episodes live only on this device. Show details and episode lists come from
    TVmaze (api.tvmaze.com): only the show's IMDb ID or name is sent, never what you watched or rated. ---- */
@@ -340,7 +402,7 @@ const imgDel=ids=>tx("img","readwrite",s=>{for(const id of ids)s.delete(id)});
 function setPoster(id,blob){const old=posters.get(id);if(old)URL.revokeObjectURL(old);if(blob)posters.set(id,URL.createObjectURL(blob));else posters.delete(id)}
 const posterOf=(id,x)=>!x.pi?"":x.pi.b?posters.get(id)||"":x.pi.u&&x.pi.b===0?x.pi.u:"";
 async function loadPosters(){
-  const gone=[];for(const [k,b] of await imgGet()){if(items.has(k)&&b instanceof Blob)setPoster(k,b);else gone.push(k)}
+  const gone=[];for(const [k,b] of await imgGet()){const bn=String(k).startsWith("bn:");if(items.has(bn?k.slice(3):k)&&b instanceof Blob)bn?setBanner(k.slice(3),b):setPoster(k,b);else gone.push(k)}
   if(gone.length)imgDel(gone).catch(()=>{});
 }
 async function patchItem(id,p){const cur=items.get(id);if(!cur)return null;const y=clean({...cur,...p});items.set(id,y);await put(id,y);return y}
@@ -376,7 +438,7 @@ async function fetchPoster(id){
     /* the image host didn't allow saving a copy: show it straight from there instead */
     await patchItem(id,{pi:{u:url,b:0,at:Date.now()}});
   }
-  paintPoster(id);if(eid===id&&$("edlg").open)drawEps();
+  paintPoster(id);if(eid===id&&$("edlg").open)drawEps();bnRedraw(id);
 }
 function paintPoster(id){
   const row=[...$("list").children].find(e=>e.dataset&&e.dataset.id===id),x=items.get(id);if(!row||!x)return;
@@ -506,13 +568,13 @@ async function applyFormPoster(id,x,old){
 /* -- Episodes screen -- */
 let eid=null,openS=new Set(),eSearch=null;
 function openEps(id){eid=id;eSearch=null;const x=items.get(id),p=progress(x);openS=new Set([p.next?p.next[0]:p.up?p.up[0]:p.ss.length?p.ss[p.ss.length-1][0]:1]);drawEps();$("edlg").showModal();
-  if(stale(x))queueTv([id],true);ensureWp(id)}
+  if(stale(x))queueTv([id],true);ensureWp(id);ensureBn(id)}
 function drawEps(){
   /* let a half-edited box finish its own change before it is redrawn */
   const fa=document.activeElement;if(fa&&$("eseas").contains(fa))fa.blur();
   const x=items.get(eid);if(!x){$("edlg").close();return}
   const p=progress(x),last=p.ss[p.ss.length-1],tv=x.tv&&!x.tv.none?x.tv:null,busy=tvQ.includes(eid);
-  $("et").textContent=x.t;const ps=posterOf(eid,x);$("eimg").classList.toggle("hide",!ps);if(ps)$("eimg").src=ps;
+  drawBn(eid,$("ebn"));$("et").textContent=x.t;const ps=posterOf(eid,x);$("eimg").classList.toggle("hide",!ps);if(ps)$("eimg").src=ps;
   const yrs=tv&&tv.pr?tv.pr.slice(0,4)+(tv.en?(tv.en.slice(0,4)!==tv.pr.slice(0,4)?"–"+tv.en.slice(0,4):""):tv.st==="Running"?"–":""):"";
   $("einfo").innerHTML=tv?`<p class="src">${esc([tv.net,yrs,tv.st==="Running"?"Still running":tv.st==="Ended"?"Ended":tv.st,tv.rt?tv.rt+" min":"",(tv.gen||[]).join(", ")].filter(Boolean).join(" · "))}</p>
       ${tv.sum?`<details class="sum"><summary>About</summary><p>${esc(tv.sum)}</p></details>`:""}
@@ -603,7 +665,7 @@ $("f").onsubmit=async e=>{
   e.preventDefault();
   const old=edit?items.get(edit):null;
   const x=clean({...(old||{}),t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,s5:five($("fy").value)?1:0,c:$("fc").value,pf:$("fpf").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,rd:$("frd").value.trim(),n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
-  if(old&&(old.t!==x.t||old.type!==x.type||old.c!==x.c)){x.wp=null;x.ml=null;x.bk=null;x.gm=null} /* a different title or type: look up where to watch again */
+  if(old&&(old.t!==x.t||old.type!==x.type||old.c!==x.c)){x.wp=null;x.ml=null;x.bk=null;x.gm=null;if(!(old.bn&&(old.bn.c||old.bn.off))&&(old.t!==x.t||old.type!==x.type))x.bn=null} /* a different title or type: look up where to watch again */
   if(!x.t)return;
   const id=edit||newId();
   const look=x.type==="show"&&(!old||old.type!=="show"||!x.tv||(old.t!==x.t&&!x.im));
@@ -1232,7 +1294,7 @@ $("wclr").onclick=async()=>{wKey="";$("wkey").value="";try{await metaSet("tmdbKe
 
 /* ---- where to read manga: official links AniList lists for the series ---- */
 let mErr="";const mBusy=new Set();
-const AQ="query($s:String){Media(search:$s,type:MANGA){id siteUrl title{romaji english native} externalLinks{site url type language isDisabled}}}";
+const AQ="query($s:String){Media(search:$s,type:MANGA){id siteUrl title{romaji english native} externalLinks{site url type language isDisabled} bannerImage}}";
 async function anilist(title){
   const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),15000);
   try{const r=await fetch("https://graphql.anilist.co",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({query:AQ,variables:{s:title}}),signal:ctl.signal,credentials:"omit",referrerPolicy:"no-referrer"});
@@ -1250,10 +1312,10 @@ async function ensureMl(id,force){
     else{const SOC=/twitter|^x$|facebook|instagram|youtube|tiktok|discord|reddit|bluesky|threads|weibo|pixiv/i;
       const l=(m.externalLinks||[]).filter(k=>k&&k.url&&!k.isDisabled&&k.type!=="SOCIAL"&&!SOC.test(k.site||"")).map(k=>[k.site,k.url,k.language||"",k.type==="STREAMING"?"R":"I"])
         .sort((a,b)=>(a[3]>b[3])-(a[3]<b[3])||(b[2]==="English")-(a[2]==="English"));
-      ml={id:m.id,at:Date.now(),url:m.siteUrl||"",t:(m.title&&(m.title.english||m.title.romaji))||"",l}}
+      ml={id:m.id,at:Date.now(),url:m.siteUrl||"",t:(m.title&&(m.title.english||m.title.romaji))||"",l,bn:BNHOST.test(m.bannerImage||"")?m.bannerImage:""}}
     const cur=items.get(id);if(cur){const y=clean({...cur,ml});items.set(id,y);await put(id,y)}}
   catch(e){mErr=e.message==="busy"?"busy":navigator.onLine?"failed":"offline"}
-  finally{mBusy.delete(id);if(edit===id&&$("dlg").open)drawMl(id)}}
+  finally{mBusy.delete(id);if(edit===id&&$("dlg").open)drawMl(id);if(!bnBusy.has(id))ensureBn(id)}}
 function drawMl(id){
   const x=items.get(id),el=$("ftm");if(!x||x.type!=="manga"){el.innerHTML="";return}
   const head='<h3>Where to read</h3>',ml=x.ml,busy=mBusy.has(id);
@@ -1335,7 +1397,7 @@ async function ensureGm(id,force){
       gm={at:Date.now(),id:hit.id,t:wdl(e)||hit.label||"",pl:plats.map(k=>wdl(pe[k])).filter(Boolean),st}}
     const cur=items.get(id);if(cur){const y=clean({...cur,gm});items.set(id,y);await put(id,y)}}
   catch(e){gErr=navigator.onLine?"failed":"offline"}
-  finally{gBusy.delete(id);if(edit===id&&$("dlg").open)drawGm(id)}}
+  finally{gBusy.delete(id);if(edit===id&&$("dlg").open)drawGm(id);ensureBn(id)}}
 function drawGm(id){
   const x=items.get(id),el=$("ftm");if(!x||x.type!=="game"){el.innerHTML="";return}
   const gm=x.gm,busy=gBusy.has(id),q=encodeURIComponent(x.t);

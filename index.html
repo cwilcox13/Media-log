@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://upload.wikimedia.org https://static.tvmaze.com https://image.tmdb.org; manifest-src 'self'; worker-src 'self'; connect-src https://api.themoviedb.org https://graphql.anilist.co https://openlibrary.org https://www.wikidata.org https://en.wikipedia.org https://api.tvmaze.com https://upload.wikimedia.org https://static.tvmaze.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://upload.wikimedia.org https://static.tvmaze.com https://image.tmdb.org https://s4.anilist.co https://cdn.akamai.steamstatic.com https://shared.akamai.steamstatic.com; manifest-src 'self'; worker-src 'self'; connect-src https://api.themoviedb.org https://image.tmdb.org https://s4.anilist.co https://cdn.akamai.steamstatic.com https://shared.akamai.steamstatic.com https://graphql.anilist.co https://openlibrary.org https://www.wikidata.org https://en.wikipedia.org https://api.tvmaze.com https://upload.wikimedia.org https://static.tvmaze.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#121216">
@@ -38,6 +38,7 @@
 <button class="fab" id="add" type="button" disabled>+ Add</button>
 
 <dialog id="dlg"><form id="f" method="dialog">
+  <div class="banner hide" id="fbn"></div>
   <h2 id="dt">Add entry</h2>
   <div class="field"><label for="ft">Title</label><span class="src">Start typing: movies, TV, books, manga and games are suggested</span><input id="ft" required maxlength="200" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sug"><ul id="sug" role="listbox" class="hide" aria-label="Suggestions"></ul><p id="sugsrc" class="src hide"></p></div>
   <div class="prow"><img id="fpimg" class="fp hide" alt="Poster"><div class="grid"><span class="src" id="fpnote"></span><div class="btns"><label class="btn">Choose image<input type="file" id="fpfile" accept="image/*" class="hide"></label><button class="btn hide" id="fprm" type="button">Remove</button></div></div></div><div id="ftm" class="wp"></div>
@@ -78,7 +79,7 @@
   </section>
   <section class="grid">
     <h3>Posters</h3>
-    <p class="src">Posters come from Wikipedia (TVmaze for TV shows) and are saved on this device, so they show offline. To use your own, open an entry and tap Choose image.</p>
+    <p class="src">Posters come from Wikipedia (TVmaze for TV shows) and are saved on this device, so they show offline. To use your own, open an entry and tap Choose image. The wide banner at the top of an entry comes from TMDB (movies and shows, with your key), TVmaze, AniList (manga) or Steam (games), and is saved here too; without one the cover is shown blurred. Change banner lets you pick your own.</p>
     <p class="src" id="pstat"></p><p class="src" id="rstat"></p>
     <div class="btns"><button class="btn hide" id="pagain" type="button">Look again for missing posters</button></div>
   </section>
@@ -109,6 +110,7 @@
 
 <dialog id="edlg"><form method="dialog" class="grid">
   <div class="top"><h2 id="et">Episodes</h2><button class="btn" id="ex" type="button">Done</button></div>
+  <div class="banner hide" id="ebn"></div>
   <div class="ehead"><img id="eimg" class="fp hide" alt=""><div id="einfo"></div></div><p class="src" id="eprog"></p><progress id="epb" max="1" value="0"></progress><div id="etm" class="wp"></div><div id="ewp" class="wp"></div>
   <div id="enext" class="btns"></div>
   <div id="eseas"></div>
