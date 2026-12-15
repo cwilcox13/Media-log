@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="59";
+const VERSION="60";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -38,6 +38,10 @@ const cleanWp=v=>{if(!v||typeof v!=="object"||!/^[A-Z]{2}$/.test(v.c||""))return
   if(v.none)return {...o,none:1};if(!(+v.id>0))return null;
   const L=a=>(Array.isArray(a)?a:[]).slice(0,30).filter(p=>Array.isArray(p)&&p[0]).map(p=>[String(p[0]).slice(0,60),LOGO.test(p[1]||"")?p[1]:""]);
   return {...o,id:Math.floor(+v.id),link:/^https:\/\/www\.themoviedb\.org\/[^\s"'<>]{1,300}$/.test(v.link||"")?v.link:"",f:L(v.f),fr:L(v.fr),r:L(v.r),b:L(v.b)}};
+/* where to read (AniList): id, when, page, matched title, links [site, url, language, kind R=read / I=official info] */
+const cleanMl=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};if(!(+v.id>0))return null;
+  const U=u=>/^https:\/\/[^\s"'<>]{3,400}$/.test(u||"")?u:"";
+  return {...o,id:Math.floor(+v.id),url:U(v.url),t:String(v.t||"").slice(0,200),l:(Array.isArray(v.l)?v.l:[]).slice(0,30).filter(x=>Array.isArray(x)&&x[0]&&U(x[1])).map(x=>[String(x[0]).slice(0,60),x[1],String(x[2]||"").slice(0,30),x[3]==="I"?"I":"R"])}};
 const IMGHOST=/^https:\/\/(upload\.wikimedia\.org|static\.tvmaze\.com)\/[^\s"'<>]{1,500}$/;
 const cleanPi=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};
   if(v.own)return {...o,own:1,b:1,off:1};if(v.none)return {...o,none:1,...(v.off?{off:1}:{})};
@@ -59,6 +63,7 @@ const clean=o=>({
   rd:/^\d{4}(-\d{2}-\d{2})?$/.test(o.rd||"")?o.rd:"",ry:+o.ry>0?+o.ry:0, /* release date or year; when it was last looked for */
   im:/^tt\d{5,10}$/.test(o.im||"")?o.im:"",
   wp:cleanWp(o.wp),
+  ml:cleanMl(o.ml),
   tv:cleanTv(o.tv),
   pi:cleanPi(o.pi),
   at:+o.at||Date.now(),
@@ -186,7 +191,7 @@ function openForm(id){
   const x=id?items.get(id):clean({type:OFFER.some(o=>o[0]===ftype)?ftype:last?last.type:"film",st:TABS[tab][0],d:tab==="done"?today():""});
   $("dt").textContent=id?"Edit entry":"Add entry";typeSetByHand=false;
   $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fsn").value=x.sn;$("fd").value=x.d;$("frd").value=x.rd||(x.type==="show"&&x.tv&&x.tv.pr?x.tv.pr.slice(0,4):"");$("fn").value=x.n;rating=x.s;rType=x.type;drawRate();
-  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();$("dlg").showModal();if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
+  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();$("dlg").showModal();if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
 }
 $("add").onclick=()=>openForm(null);
 const openItem=id=>{const x=items.get(id);if(x&&x.type==="show")openEps(id);else openForm(id)};
@@ -551,7 +556,7 @@ $("f").onsubmit=async e=>{
   e.preventDefault();
   const old=edit?items.get(edit):null;
   const x=clean({...(old||{}),t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,s5:five($("fy").value)?1:0,c:$("fc").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,rd:$("frd").value.trim(),n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
-  if(old&&(old.t!==x.t||old.type!==x.type))x.wp=null; /* a different title or type: look up where to watch again */
+  if(old&&(old.t!==x.t||old.type!==x.type)){x.wp=null;x.ml=null} /* a different title or type: look up where to watch again */
   if(!x.t)return;
   const id=edit||newId();
   const look=x.type==="show"&&(!old||old.type!=="show"||!x.tv||(old.t!==x.t&&!x.im));
@@ -1142,7 +1147,7 @@ async function ensureWp(id,force){
     const cur=items.get(id);if(cur){const y=clean({...cur,wp});items.set(id,y);await put(id,y)}}
   catch(e){wErr=e.message==="badkey"?"badkey":navigator.onLine?"failed":"offline"}
   finally{wBusy.delete(id);wpRedraw(id)}}
-function wpRedraw(id){if(eid===id&&$("edlg").open)drawTm();if(edit===id&&$("dlg").open)drawTm(id,$("ftm"))}
+function wpRedraw(id){if((items.get(id)||{}).type==="manga")return;if(eid===id&&$("edlg").open)drawTm();if(edit===id&&$("dlg").open)drawTm(id,$("ftm"))}
 function drawTm(id=eid,el=$("etm")){
   const x=items.get(id);if(!x||!WPT[x.type]){el.innerHTML="";return}
   const head='<h3>Where to watch</h3>';
@@ -1157,6 +1162,7 @@ function drawTm(id=eid,el=$("etm")){
   el.innerHTML=head+(any?grp("Stream",wp.f)+grp("Free",wp.fr)+grp("Rent",wp.r)+grp("Buy",wp.b):`<p class="src">Not streaming, rentable or for sale in ${esc(ccName(wCC))} right now.</p>`)
     +`<p class="src">${esc(ccName(wCC))} · from TMDB, data by JustWatch · updated ${esc(nice(new Date(wp.at).toISOString().slice(0,10)))}${busy?" · checking…":""} ${err?esc(err)+" ":""}<button class="lnk" type="button" data-wp="refresh">Refresh</button>${wp.link?` · <a class="lnk" href="${esc(wp.link)}" target="_blank" rel="noopener noreferrer">More on TMDB</a>`:""}</p>`}
 for(const [box,dl,cur] of [["etm","edlg",()=>eid],["ftm","dlg",()=>edit]])$(box).addEventListener("click",e=>{const b=e.target.closest("[data-wp]");if(!b)return;
+  if(b.dataset.wp==="ml"){ensureMl(cur(),true);return}
   if(b.dataset.wp==="refresh")ensureWp(cur(),true);
   else if(b.dataset.wp==="set"){$(dl).close();$("set").click();setTimeout(()=>$("wkey").focus(),100)}});
 function showWpSettings(){$("wcc").innerHTML=WCC.map(c=>`<option value="${c}">${esc(ccName(c))}</option>`).join("");$("wcc").value=wCC;
@@ -1170,6 +1176,42 @@ $("wsave").onclick=async()=>{const k=$("wkey").value.trim(),c=$("wcc").value;
   try{await metaSet("tmdbKey",wKey);await metaSet("tmdbCC",wCC)}catch(e){$("wstat").textContent="Could not save on this device";return}
   showWpSettings();$("wstat").textContent=(wKey?"Saved.":"Saved. Add a key to see where shows stream.")+note;if(changed)wErr=""};
 $("wclr").onclick=async()=>{wKey="";$("wkey").value="";try{await metaSet("tmdbKey","")}catch(e){}showWpSettings();$("wstat").textContent="Key removed from this phone."};
+
+/* ---- where to read manga: official links AniList lists for the series ---- */
+let mErr="";const mBusy=new Set();
+const AQ="query($s:String){Media(search:$s,type:MANGA){id siteUrl title{romaji english native} externalLinks{site url type language isDisabled}}}";
+async function anilist(title){
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),15000);
+  try{const r=await fetch("https://graphql.anilist.co",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({query:AQ,variables:{s:title}}),signal:ctl.signal,credentials:"omit",referrerPolicy:"no-referrer"});
+    const j=await r.json().catch(()=>null);
+    if(j&&j.errors&&j.errors.some(e=>e.status===404))return null;if(!r.ok)throw new Error(r.status===429?"busy":"http");return j&&j.data&&j.data.Media}
+  finally{clearTimeout(tm)}}
+const mlStale=x=>!x.ml||Date.now()-x.ml.at>7*864e5;
+async function ensureMl(id,force){
+  const x=items.get(id);if(!x||x.type!=="manga"||mBusy.has(id))return;
+  if(!force&&!mlStale(x))return;
+  if(!navigator.onLine){mErr="offline";if(edit===id&&$("dlg").open)drawMl(id);return}
+  mBusy.add(id);mErr="";if(edit===id&&$("dlg").open)drawMl(id);
+  try{const m=await anilist(x.t);let ml;
+    if(!m)ml={at:Date.now(),none:1};
+    else{const SOC=/twitter|^x$|facebook|instagram|youtube|tiktok|discord|reddit|bluesky|threads|weibo|pixiv/i;
+      const l=(m.externalLinks||[]).filter(k=>k&&k.url&&!k.isDisabled&&k.type!=="SOCIAL"&&!SOC.test(k.site||"")).map(k=>[k.site,k.url,k.language||"",k.type==="STREAMING"?"R":"I"])
+        .sort((a,b)=>(a[3]>b[3])-(a[3]<b[3])||(b[2]==="English")-(a[2]==="English"));
+      ml={id:m.id,at:Date.now(),url:m.siteUrl||"",t:(m.title&&(m.title.english||m.title.romaji))||"",l}}
+    const cur=items.get(id);if(cur){const y=clean({...cur,ml});items.set(id,y);await put(id,y)}}
+  catch(e){mErr=e.message==="busy"?"busy":navigator.onLine?"failed":"offline"}
+  finally{mBusy.delete(id);if(edit===id&&$("dlg").open)drawMl(id)}}
+function drawMl(id){
+  const x=items.get(id),el=$("ftm");if(!x||x.type!=="manga"){el.innerHTML="";return}
+  const head='<h3>Where to read</h3>',ml=x.ml,busy=mBusy.has(id);
+  const err=mErr==="offline"?"You're offline.":mErr==="busy"?"AniList is busy; try again in a minute.":mErr?"Couldn't reach AniList.":"";
+  if(!ml){el.innerHTML=head+`<p class="src">${busy?"Finding where to read…":esc(err)+' <button class="lnk" type="button" data-wp="ml">Look up</button>'}</p>`;return}
+  if(ml.none){el.innerHTML=head+`<p class="src">AniList didn't find this manga. ${esc(err)} <button class="lnk" type="button" data-wp="ml">Try again</button></p>`;return}
+  const chip=k=>`<a class="wpc" href="${esc(k[1])}" target="_blank" rel="noopener noreferrer">${esc(k[0])}${k[2]&&k[2]!=="English"?` <small class="lang">${esc(k[2])}</small>`:""}<span class="go" aria-hidden="true">↗</span></a>`;
+  const rd=ml.l.filter(k=>k[3]==="R"),inf=ml.l.filter(k=>k[3]==="I");
+  const grp=(t,a)=>a.length?`<div class="wpr"><small>${t}</small><div class="wpg">${a.map(chip).join("")}</div></div>`:"";
+  el.innerHTML=head+(rd.length||inf.length?grp("Read on",rd)+grp("Official sites",inf):'<p class="src">AniList doesn\'t list an official place to read this.</p>')
+    +`<p class="src">From AniList${ml.t&&nameKey(ml.t)!==nameKey(x.t)?" (matched as “"+esc(ml.t)+"”)":""} · updated ${esc(nice(new Date(ml.at).toISOString().slice(0,10)))}${busy?" · checking…":""} ${err?esc(err)+" ":""}<button class="lnk" type="button" data-wp="ml">Refresh</button>${ml.url?` · <a class="lnk" href="${esc(ml.url)}" target="_blank" rel="noopener noreferrer">AniList page</a>`:""}</p>`}
 
 (async()=>{
   try{

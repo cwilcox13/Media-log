@@ -162,3 +162,4 @@ a.lnk{color:var(--acc)}
 a.wpc{color:inherit;text-decoration:none;cursor:pointer}
 a.wpc .go{color:var(--mut);font-size:13px;margin-left:6px}
 a.wpc:active{transform:translateY(1px)}
+.wpc .lang{color:var(--mut);font-size:12px;margin-left:5px}
