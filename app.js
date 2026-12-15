@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="76";
+const VERSION="77";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -172,7 +172,7 @@ function render(){$("recs").classList.toggle("hide",ftype!=="show");
   $("list").innerHTML=a.slice(0,shown).map(([id,x])=>{const T=TYPES.find(t=>t[0]===x.type),tv=tvBits(id,x);return `${head(x)}<div class="item" data-id="${esc(id)}" tabindex="0" role="button"><div class="sw">
     ${posterOf(id,x)?`<div class="tag poster" aria-hidden="true"><img src="${esc(posterOf(id,x))}" alt=""></div>`:`<div class="tag" aria-hidden="true">${T[2]}</div>`}<h2>${esc(x.t)}</h2>
     <div class="meta">${(""+(rel(x)?" · "+esc(rel(x).slice(0,4)):"")+(x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):"")+" · "+ST[x.st]+(x.pf?" · "+esc(x.pf):"")).replace(/^ · /,"")}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""}${tv[0]}</div>
-    ${(r=>r?`<div class="side">${r}</div>`:"")((tv[2]||"")+`${x.st==="want"&&!tv[2]?`<button class="nx" type="button" data-start="${esc(id)}" aria-label="Start ${esc(x.t)}">▶ Start</button>`:x.st==="doing"&&x.type!=="show"?`<button class="nx" type="button" data-fin="${esc(id)}" aria-label="Mark ${esc(x.t)} finished">✓ Finished</button>`:""}${x.s?`<span class="nx score" aria-label="Rated ${score(x.s)}${outOf(x.type)}">${score(x.s)}</span>`:x.st==="done"?`<button class="nx" type="button" data-rate="${esc(id)}">Rate</button>`:""}`)}${tv[1]}${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div><button class="sdel" type="button" data-del="${esc(id)}" tabindex="-1">Delete</button></div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
+    ${(r=>r?`<div class="side">${r}</div>`:"")((tv[2]||"")+`${x.st==="want"&&!tv[2]?`<button class="nx" type="button" data-start="${esc(id)}" aria-label="Start ${esc(x.t)}">▶ Start</button>`:x.st==="doing"&&x.type!=="show"?`<button class="nx" type="button" data-fin="${esc(id)}" aria-label="Mark ${esc(x.t)} finished">✓ Finished</button>`:""}${x.s?`<button class="nx score" type="button" data-rate="${esc(id)}" aria-label="Rated ${score(x.s)}${outOf(x.type)}. Change rating">${score(x.s)}</button>`:x.st==="done"?`<button class="nx" type="button" data-rate="${esc(id)}">Rate</button>`:""}`)}${tv[1]}${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div><button class="sdel" type="button" data-del="${esc(id)}" tabindex="-1">Delete</button></div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
   for(const im of $("list").querySelectorAll(".tag img")){const o=keep.get(im.getAttribute("src"));if(o&&o!==im){keep.delete(im.getAttribute("src"));im.replaceWith(o)}}
   if(moreObs){moreObs.disconnect();if($("more"))moreObs.observe($("more"))}
   /* the numbers describe what's on screen: this tab and category (or search) */
@@ -703,8 +703,8 @@ $("ex").onclick=()=>$("edlg").close();
 
 /* ---- "Rate it": asked when something you just finished has no rating ---- */
 let rId=null,rVal=0;
-function openRate(id,justNow){const x=items.get(id);if(!x||$("rdlg").open)return;rId=id;rVal=0;
-  $("qt").textContent=justNow?"Finished! Rate it?":"Rate it";$("qsub").textContent=x.t+" · "+label(x.type);
+function openRate(id,justNow){const x=items.get(id);if(!x||$("rdlg").open)return;rId=id;rVal=x.s||0;
+  $("qt").textContent=justNow?"Finished! Rate it?":x.s?"Change rating":"Rate it";$("qskip").textContent=x.s?"Cancel":"Not now";$("qsave").textContent=x.s?"Save":"Save rating";$("qsub").textContent=x.t+" · "+label(x.type);
   const ps=posterOf(id,x);$("qimg").classList.toggle("hide",!ps);if(ps)$("qimg").src=ps;
   drawQ();$("rdlg").showModal()}
 function drawQ(){const t=(items.get(rId)||{}).type;RSET($("qrr"),t);$("qro").textContent=rVal?score(rVal)+outOf(t):"Not rated";$("qrr").value=rVal||(five(t)?3:5.5);$("qrr").classList.toggle("unset",!rVal);$("qsave").disabled=!rVal}
