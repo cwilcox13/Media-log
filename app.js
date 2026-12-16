@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="84";
+const VERSION="85";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -900,7 +900,7 @@ document.addEventListener("pointerdown",e=>{if(swOpen&&!swOpen.contains(e.target
 document.addEventListener("scroll",()=>{if(swOpen)swClose()},{passive:true});
 
 /* ---- title suggestions ----
-   Only the text typed in the Title box is sent, to Wikipedia (films, TV, books, games)
+   Only the text typed in the Title box is sent, to Wikipedia (and AniList for manga)
    only. Saved entries never leave the device. */
 /* A description qualifies only when its main noun is the media type: "2018 video game developed by…"
    passes; "Playthrough of a video game…" (speedrunning) or "Video game genre" do not. */
@@ -908,7 +908,7 @@ const KIND={
   film:{k:"film",ok:h=>/\b(film|movie|documentary)$/i.test(h)},
   show:{k:"television series",ok:h=>/\b(sitcom|miniseries|docuseries|soap opera|talk show|game show|reality show|telenovela)$/i.test(h)||(/\b(television|tv|web|streaming|anime|animated|cartoon)\b/i.test(h)&&/\b(series|show|programme|program|serial)$/i.test(h))},
   book:{k:"novel",ok:h=>/\b(novel|novella|book|memoir|comic|comic book|graphic novel|biography|autobiography|novel series|book series|(short story|poetry|essay) collection)$/i.test(h)},
-  manga:{k:"manga",ok:h=>/\b(manga|manhwa|manhua)( series)?$/i.test(h)},
+  manga:{k:"manga",ok:h=>/\b(manga|manhwa|manhua)( series)?$/i.test(h)||/\b(manga|manhwa|manhua)\b.*\bfranchise$/i.test(h)},
   game:{k:"video game",ok:h=>/\b(game|visual novel)$/i.test(h)},
   pod:{k:"podcast",ok:h=>/\bpodcast( series)?$/i.test(h)},
   music:{k:"album",ok:h=>/\balbum$/i.test(h)}
@@ -947,19 +947,34 @@ async function wiki(q,signal){
   if(res.length<4)res=res.concat(fromWiki(await get("generator=search&gsrlimit=30&gsrsearch="+encodeURIComponent(q))));
   return res;
 }
+/* manga from AniList: finds series Wikipedia files under an anime or "media franchise" page */
+const SUGQ="query($s:String){Page(perPage:6){media(search:$s,type:MANGA,sort:SEARCH_MATCH,isAdult:false){title{english romaji}format countryOfOrigin startDate{year}staff(perPage:1,sort:RELEVANCE){nodes{name{full}}}}}}";
+async function anilistSug(q,signal){
+  const r=await fetch("https://graphql.anilist.co",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({query:SUGQ,variables:{s:q}}),signal,credentials:"omit",referrerPolicy:"no-referrer"});
+  if(!r.ok)throw new Error("lookup failed");const j=await r.json();
+  return (((j.data||{}).Page||{}).media||[]).filter(m=>m&&["MANGA","ONE_SHOT"].includes(m.format)).map(m=>{
+    const t=cut((m.title&&(m.title.english||m.title.romaji))||"",200).trim(),y=m.startDate&&+m.startDate.year>0?String(m.startDate.year):"";
+    const by=cut(m.staff&&m.staff.nodes&&m.staff.nodes[0]&&m.staff.nodes[0].name&&m.staff.nodes[0].name.full,120);
+    const kind=m.countryOfOrigin==="KR"?"Korean manhwa":m.countryOfOrigin==="CN"||m.countryOfOrigin==="TW"?"Chinese manhua":m.countryOfOrigin==="JP"?"Japanese manga":"Manga";
+    return t?{t,c:by,type:"manga",y,m:label("manga")+" · "+kind+(y?" from "+y:"")+(by?" by "+by:""),p:""}:null}).filter(Boolean)}
 /* search every category at once; titles starting with what you typed come first */
 async function search(q,signal){
   const ql=q.toLowerCase();
-  const all=(await wiki(q,signal)).slice(0,7).map((x,i)=>({x,i,s:x.t.toLowerCase().startsWith(ql)?0:1}));
+  const [w,a]=await Promise.all([wiki(q,signal).catch(()=>null),OFFER.some(o=>o[0]==="manga")?anilistSug(q,signal).catch(()=>null):[]]);
+  if(!w&&!a)throw new Error("lookup failed");
+  const wl=(w||[]).slice(0,7),have=new Set(wl.filter(x=>x.type==="manga").map(x=>nameKey(x.t)));
+  const al=(a||[]).filter(x=>!have.has(nameKey(x.t))).slice(0,3);
+  const all=wl.map((x,i)=>({x,i})).concat(al.map((x,j)=>({x,i:1.5+j*2})))   /* AniList manga mixed in near the top */
+    .map(o=>({...o,s:o.x.t.toLowerCase().startsWith(ql)?0:1}));
   all.sort((a,b)=>a.s-b.s||a.i-b.i);
-  return {src:"Wikipedia",list:all.map(a=>a.x)};
+  return {src:[wl.length&&"Wikipedia",al.length&&"AniList"].filter(Boolean).join(" and ")||"Wikipedia",list:all.map(a=>a.x)};
 }
 function hideSug(){$("sug").classList.add("hide");$("sugsrc").classList.add("hide");$("ft").setAttribute("aria-expanded","false");sugList=[];sugIdx=-1}
 function drawSug(online,src){
   const q=$("ft").value.trim().toLowerCase();
-  const mine=q.length<2?[]:[...items.entries()].filter(([id,x])=>id!==edit&&x.t.toLowerCase().includes(q)).slice(0,3).map(([id,x])=>({id,t:x.t,m:"Already in your log · "+TYPES.find(t=>t[0]===x.type)[1]+" · tap to open"}));
-  const seen=new Set(mine.map(x=>x.t.toLowerCase()));
-  const web=(online||[]).filter(x=>{if(!x.t||seen.has(x.t.toLowerCase()))return false;const k=x.t.toLowerCase()+"|"+x.m;if(seen.has(k))return false;seen.add(k);return true}).slice(0,6);
+  const mine=q.length<2?[]:[...items.entries()].filter(([id,x])=>id!==edit&&x.t.toLowerCase().includes(q)).slice(0,3).map(([id,x])=>({id,t:x.t,type:x.type,m:"Already in your log · "+TYPES.find(t=>t[0]===x.type)[1]+" · tap to open"}));
+  const seen=new Set(mine.map(x=>x.t.toLowerCase()+"|"+x.type));
+  const web=(online||[]).filter(x=>{if(!x.t||seen.has(x.t.toLowerCase()+"|"+x.type))return false;const k=x.t.toLowerCase()+"|"+x.m;if(seen.has(k))return false;seen.add(k);return true}).slice(0,6);
   const exact=web.find(x=>x.t.toLowerCase()===q);
   if(exact&&!edit&&!typeSetByHand&&[...$("fy").options].some(o=>o.value===exact.type)){$("fy").value=exact.type;syncSeries()}
   sugList=mine.concat(web);sugIdx=-1;
