@@ -1,11 +1,11 @@
 "use strict";
 {
-const VERSION="88";
+const VERSION="89";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
 /* types that can belong to a series, with an example for the form */
-const SERIES={book:"The Expanse",game:"The Legend of Zelda"};
+const SERIES={film:"Dune",book:"The Expanse",game:"The Legend of Zelda"};
 const plural=l=>/manga$/i.test(l)?l:l+"s";
 const typeOpts=cur=>TYPES.filter(t=>!t[3]||t[0]===cur).map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("");
 const ST={want:"Want to",doing:"In progress",done:"Finished",drop:"Dropped"};
@@ -85,6 +85,7 @@ const clean=o=>({
   gm:cleanGm(o.gm),
   bn:cleanBn(o.bn),
   sm:cleanSm(o.sm),
+  sr:["film","book","game"].includes(o.type)?cleanSr(o.sr):null,
   mr:o.type==="film"?cleanMr(o.mr):null,
   tv:cleanTv(o.tv),
   pi:cleanPi(o.pi),
@@ -222,7 +223,7 @@ function openForm(id){
   const x=id?items.get(id):clean({type:OFFER.some(o=>o[0]===ftype)?ftype:last?last.type:"film",st:TABS[tab][0],d:tab==="done"?today():""});
   $("dt").textContent=id?x.t:"Add entry";typeSetByHand=false;
   $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fpf").value=x.pf||"";$("fsn").value=x.sn;$("fd").value=x.d;$("frd").value=x.rd||(x.type==="show"&&x.tv&&x.tv.pr?x.tv.pr.slice(0,4):"");$("fn").value=x.n;rating=x.s;rType=x.type;drawRate();
-  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();drawBn(id,$("fbn"));if(id)$("dt").tabIndex=-1;else $("dt").removeAttribute("tabindex");$("dt").toggleAttribute("autofocus",!!id);$("dlg").showModal();drawSm(id);if(id){$("dt").focus({preventScroll:true})}if(id){ensureBn(id);ensureSm(id)}if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id&&items.get(id).type==="game"){drawGm(id);ensureGm(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
+  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();drawBn(id,$("fbn"));if(id)$("dt").tabIndex=-1;else $("dt").removeAttribute("tabindex");$("dt").toggleAttribute("autofocus",!!id);$("dlg").showModal();drawSm(id);if(id){$("dt").focus({preventScroll:true})}if(id){ensureBn(id);ensureSm(id);drawSr(id);ensureSr(id)}else $("fsr").innerHTML="";if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id&&items.get(id).type==="game"){drawGm(id);ensureGm(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
 }
 $("add").onclick=()=>openForm(null);
 /* closing a window hands focus back to the row you tapped, which then shows a focus ring: drop it unless you're using a keyboard */
@@ -357,6 +358,68 @@ $("xdlg").addEventListener("click",async e=>{if(e.target===$("xdlg")){$("xdlg").
     items.set(id,x);render();await put(id,x);showBackup();queueTv([id],true);drawRecs();
     toast("Added “"+r.n.slice(0,30)+"” to Up next",()=>{items.delete(id);render();dbDel(id).catch(()=>{});drawRecs()})}});
 
+/* ---- series: which series a movie (TMDB collection), book or game (Wikidata) belongs to, and its other entries ---- */
+const SRT=["film","book","game"],srBusy=new Set();
+const srStale=x=>!x.sr||Date.now()-x.sr.at>(x.sr.none?14:30)*864e5;
+const wdVal=c=>c&&c.mainsnak&&c.mainsnak.datavalue&&c.mainsnak.datavalue.value;
+const wdYear=cl=>{const v=wdVal(((cl||{}).P577||[])[0]);const m=v&&typeof v.time==="string"&&v.time.match(/^\+(\d{4})/);return m?m[1]:""};
+const wdOrd=c=>{const q=c&&c.qualifiers&&c.qualifiers.P1545;const v=q&&q[0]&&q[0].datavalue&&q[0].datavalue.value;return typeof v==="string"?v.slice(0,12):""};
+async function srMovie(x){
+  if(!wKey)return null;const tid=await tmdbId(x);if(!tid)return {none:1};
+  const m=await tmdb("/movie/"+tid),bc=m&&m.belongs_to_collection;if(!bc||!bc.id)return {none:1};
+  const c=await tmdb("/collection/"+bc.id),parts=((c&&c.parts)||[]).filter(p=>p&&p.id&&p.title).sort((a,b)=>(a.release_date||"9999").localeCompare(b.release_date||"9999"));
+  const i=parts.findIndex(p=>p.id===tid);
+  return {src:"TMDB",n:String(bc.name||c.name||"").replace(/\s+collection$/i,""),i:i>=0?String(i+1):"",u:"https://www.themoviedb.org/collection/"+bc.id,
+    l:parts.slice(0,40).map((p,k)=>[p.title,String(p.release_date||"").slice(0,4),p.id===tid?1:0,String(k+1)])}}
+async function srWiki(x){
+  let q=x.type==="game"&&x.gm&&x.gm.id;
+  if(!q){const sr=await wd("action=wbsearchentities&type=item&language=en&uselang=en&limit=8&search="+encodeURIComponent(x.t));
+    const ok=r=>{const d=r.description||"";return x.type==="game"?/video game|computer game|mobile game/i.test(d)&&!/series|franchise/i.test(d):/\b(novel|novella|book|literary work)\b/i.test(d)&&!/series|trilogy|saga|franchise|film|game/i.test(d)};
+    const hits=((sr&&sr.search)||[]).filter(ok),want=nameKey(x.t);const h=hits.find(r=>nameKey(r.label)===want)||hits[0];q=h&&h.id}
+  if(!q)return {none:1};
+  const ej=await wd("action=wbgetentities&props=claims&ids="+q),cl=(ej&&ej.entities&&ej.entities[q]&&ej.entities[q].claims)||{};
+  const sc=(cl.P179||[]).find(c=>{const v=wdVal(c);return v&&v.id});if(!sc)return {none:1};
+  const sid=wdVal(sc).id,num=wdOrd(sc);
+  const sj=await wd("action=wbgetentities&props=labels|claims&languages=en&ids="+sid),se=sj&&sj.entities&&sj.entities[sid];
+  const parts=((se&&se.claims&&se.claims.P527)||[]).filter(c=>{const v=wdVal(c);return v&&v.id}).slice(0,50);
+  let l=[];
+  if(parts.length){const ids=parts.map(c=>wdVal(c).id);const pj=await wd("action=wbgetentities&props=labels|claims&languages=en&ids="+ids.join("|")),pe=(pj&&pj.entities)||{};
+    l=parts.map((c,k)=>{const pid=wdVal(c).id,e=pe[pid];return {t:wdl(e),y:wdYear(e&&e.claims),os:wdOrd(c),o:parseFloat(wdOrd(c))||(1000+k),me:pid===q}}).filter(p=>p.t)
+      .sort((a,b)=>a.o-b.o||a.y.localeCompare(b.y)).map(p=>[p.t,p.y,p.me?1:0,p.os])}
+  return {src:"Wikidata",n:wdl(se),i:num,u:"https://www.wikidata.org/wiki/"+sid,l}}
+async function ensureSr(id,force){
+  const x=items.get(id);if(!x||!SRT.includes(x.type)||srBusy.has(id))return;
+  if(!force&&!srStale(x))return;if(!navigator.onLine)return;if(x.type==="film"&&!wKey)return;
+  srBusy.add(id);drawSr(id);
+  try{const r=x.type==="film"?await srMovie(x):await srWiki(x);if(!r)return;
+    const sr={at:Date.now(),...r};if(!sr.none&&!sr.n)Object.assign(sr,{none:1});
+    const cur=items.get(id);if(!cur)return;const ch={sr};
+    /* fill the Series and Number boxes when you haven't */
+    if(!sr.none&&!String(cur.se||"").trim()){ch.se=sr.n;if(sr.i&&!String(cur.sn||"").trim())ch.sn=sr.i;
+      if(edit===id&&$("dlg").open){if(!$("fse").value.trim())$("fse").value=sr.n;if(sr.i&&!$("fsn").value.trim())$("fsn").value=sr.i}}
+    const y=clean({...cur,...ch});items.set(id,y);await put(id,y);render()}
+  catch(e){}
+  finally{srBusy.delete(id);drawSr(id)}}
+/* the other entries: already in your log (tap to open) or one tap to add to Up next */
+const srFind=(t,type)=>{const k=nameKey(t);for(const [id,x] of items)if(x.type===type&&nameKey(x.t)===k)return id;return null};
+function drawSr(id){const el=$("fsr");if(!$("dlg").open||edit!==id)return;
+  const x=id&&items.get(id);if(!x||!SRT.includes(x.type)){el.innerHTML="";return}
+  const sr=x.sr&&!x.sr.none?x.sr:null;
+  if(!sr){el.innerHTML=srBusy.has(id)?'<h3>Series</h3><p class="src">Looking up the series…</p>':"";return}
+  const word={film:"film",book:"book",game:"game"}[x.type],tot=sr.l.length;
+  /* "2 of 3" only when the list is the whole series, numbered 1 to N */
+  const whole=tot>1&&sr.l.some(p=>p[2])&&sr.l.every((p,k)=>p[3]===String(k+1));
+  el.innerHTML=`<h3>Series</h3><p class="sline"><b>${esc(sr.n)}</b>${sr.i?` · ${word} ${esc(sr.i)}${whole?" of "+tot:""}`:""}</p>`
+    +(tot>1?`<ol class="srl">${sr.l.map(([t,y,me],k)=>{const o=me?id:srFind(t,x.type),ox=o&&items.get(o);
+      return `<li class="${me?"me":""}"><span class="srn">${esc(sr.l[k][3]||"·")}</span><span class="srt">${esc(t)}${y?` <small>${esc(y)}</small>`:""}</span>${me?'<span class="src">This one</span>':ox?`<button class="lnk" type="button" data-sro="${esc(o)}">${esc(TABN[tabOf(ox)])}</button>`:`<button class="btn" type="button" data-sra="${k}">+ Up next</button>`}</li>`}).join("")}</ol>`:"")
+    +`<p class="src">From <a class="lnk" href="${esc(sr.u)}" target="_blank" rel="noopener noreferrer">${esc(sr.src)}</a></p>`}
+$("fsr").addEventListener("click",async e=>{const id=edit,x=id&&items.get(id);if(!x||!x.sr)return;
+  const o=e.target.closest("[data-sro]");if(o){const to=o.dataset.sro;$("dlg").close();setTimeout(()=>openItem(to),50);return}
+  const a=e.target.closest("[data-sra]");if(!a)return;const p=x.sr.l[+a.dataset.sra];if(!p||srFind(p[0],x.type))return;
+  const nid=newId(),y=clean({t:p[0],type:x.type,st:"want",rd:p[1],se:x.sr.n,sn:p[3]||"",up:Date.now(),at:Date.now()});
+  items.set(nid,y);render();await put(nid,y);showBackup();queuePosters([nid]);drawSr(id);
+  toast("Added “"+p[0].slice(0,30)+"” to Up next",()=>{items.delete(nid);render();dbDel(nid).catch(()=>{});drawSr(id)})});
+
 /* ---- refresh all online data: lookups run again; nothing you entered or chose yourself changes ---- */
 let rfOn=false;
 function rfStat(){const n=tvQ.length+pQ.length;$("rfstat").textContent=rfOn?(n?"Refreshing… "+[tvQ.length?tvQ.length+" TV show"+(tvQ.length===1?"":"s"):"",pQ.length?pQ.length+" poster"+(pQ.length===1?"":"s")+" and years":""].filter(Boolean).join(" and ")+" left"+(navigator.onLine?"":" when you're online"):"Done. Other details update as you open each entry."):"";
@@ -368,7 +431,7 @@ $("rfall").onclick=async()=>{
     if(y.pi&&!y.pi.own&&!y.pi.off){if(y.pi.none)y.pi=null;else y.pi={...y.pi,r:1}}
     if(!y.rd)y.ry=0;
     if(y.bn){y.bn=y.bn.none?null:{...y.bn,r:1}}
-    y.wp=old(y.wp);y.ml=old(y.ml);y.bk=old(y.bk);y.gm=old(y.gm);y.sm=y.sm&&y.sm.none?null:old(y.sm);
+    y.wp=old(y.wp);y.ml=old(y.ml);y.bk=old(y.bk);y.gm=old(y.gm);y.sm=y.sm&&y.sm.none?null:old(y.sm);y.sr=y.sr&&y.sr.none?null:old(y.sr);
     if(y.tv&&y.tv.none)y.tv={...y.tv,at:1};
     const z=clean(y);items.set(id,z);ch.push({id,...z})}
   await dbPutMany(ch).catch(()=>{});
@@ -382,6 +445,9 @@ $("rfall").onclick=async()=>{
    Movies: TMDB overview (with your key). Otherwise the opening of the Wikipedia article; books fall back to Open Library. ---- */
 const smBusy=new Set();
 const cleanMr=v=>{if(!v||typeof v!=="object"||!/^[A-Z]{2}$/.test(v.c||""))return null;const o={c:v.c,at:+v.at||Date.now()};if(v.none)return {...o,none:1};if(isDay(v.th))o.th=v.th;if(isDay(v.dg))o.dg=v.dg;return o};
+const cleanSr=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};const str=(x,n)=>String(x||"").slice(0,n);
+  if(!str(v.n,150).trim()||!/^https:\/\/www\.(themoviedb|wikidata)\.org\//.test(v.u||""))return null;
+  return {...o,src:v.src==="TMDB"?"TMDB":"Wikidata",n:str(v.n,150),i:str(v.i,12),u:str(v.u,200),l:(Array.isArray(v.l)?v.l:[]).slice(0,50).filter(p=>Array.isArray(p)&&p[0]).map(p=>[str(p[0],200),/^\d{4}$/.test(p[1]||"")?p[1]:"",p[2]?1:0,str(p[3],12)])}};
 const cleanSm=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};
   const t=String(v.t||"").replace(/\s+/g," ").trim().slice(0,1500);if(!t)return null;
   return {...o,t,s:["TMDB","Wikipedia","Open Library"].includes(v.s)?v.s:"",u:/^https:\/\/[^\s"'<>]{3,300}$/.test(v.u||"")?v.u:""}};
@@ -862,7 +928,7 @@ $("f").onsubmit=async e=>{
   e.preventDefault();
   const old=edit?items.get(edit):null;
   const x=clean({...(old||{}),t:$("ft").value,type:$("fy").value,st:$("fst").value,s:rating,s5:five($("fy").value)?1:0,c:$("fc").value,pf:$("fpf").value,se:SERIES[$("fy").value]?$("fse").value:"",sn:SERIES[$("fy").value]?$("fsn").value:"",d:$("fd").value,rd:$("frd").value.trim(),n:$("fn").value,at:old?old.at:Date.now(),up:Date.now()});
-  if(old&&(old.t!==x.t||old.type!==x.type||old.c!==x.c)){x.wp=null;x.ml=null;x.bk=null;x.gm=null;x.sm=null;if((old.t!==x.t||old.type!==x.type))x.bn=null} /* a different title or type: look up where to watch again */
+  if(old&&(old.t!==x.t||old.type!==x.type||old.c!==x.c)){x.wp=null;x.ml=null;x.bk=null;x.gm=null;x.sm=null;if(old.t!==x.t||old.type!==x.type)x.sr=null;if((old.t!==x.t||old.type!==x.type))x.bn=null} /* a different title or type: look up where to watch again */
   if(!x.t)return;
   const id=edit||newId();
   const look=x.type==="show"&&(!old||old.type!=="show"||!x.tv||(old.t!==x.t&&!x.im));
