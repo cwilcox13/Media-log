@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="87";
+const VERSION="88";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -100,7 +100,16 @@ const openDb=()=>new Promise((res,rej)=>{
   r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);
 });
 let writing=0;
-const tx=(store,mode,fn)=>new Promise((res,rej)=>{
+/* iPhone sometimes drops the storage connection while the app is in the background:
+   reconnect and try once more before reporting a failed save */
+const hookDb=()=>{if(!idb)return;idb.onclose=()=>{idb=null};idb.onversionchange=()=>{try{idb.close()}catch(e){}idb=null}};
+let reopening=null;
+const reopenDb=()=>reopening||(reopening=(async()=>{try{if(idb)idb.close()}catch(e){}idb=null;try{idb=await openDb();hookDb()}finally{reopening=null}})());
+const tx=async(store,mode,fn)=>{
+  if(!idb)await reopenDb();
+  try{return await tx1(store,mode,fn)}
+  catch(e){if(e&&e.name==="QuotaExceededError")throw e;await sleep(150);await reopenDb();return await tx1(store,mode,fn)}};
+const tx1=(store,mode,fn)=>new Promise((res,rej)=>{
   const t=idb.transaction(store,mode),s=t.objectStore(store);let out;
   const w=mode==="readwrite";if(w)writing++;
   const done=()=>{if(w){writing--;setTimeout(maybeReload,0)}};
@@ -718,7 +727,7 @@ $("dlist").onclick=async e=>{const b=e.target.closest("button");if(!b)return;con
     else if(d.keep!=null){const [g,id]=[d.keep.slice(0,d.keep.indexOf(":")),d.keep.slice(d.keep.indexOf(":")+1)];const ids=dupGroups[+g];if(!ids||!ids.includes(id))return;const r=await keepDup(id,ids);toast("Kept one, deleted "+(ids.length-1),undoDups(r.xs),10000)}
     else if(d.notdup!=null){const ids=dupGroups[+d.notdup];if(!ids)return;const sig=dupSig(ids);dupIgnore.add(sig);metaSet("dupIgnore",[...dupIgnore]).catch(()=>{});
       toast("Won't flag these again",()=>{dupIgnore.delete(sig);metaSet("dupIgnore",[...dupIgnore]).catch(()=>{});if($("ddlg").open)drawDups()})}
-  }catch(err){toast("Could not save on this device")}
+  }catch(err){toast(saveErr(err),null,8000)}
   render();drawDups();
 };
 $("pagain").onclick=async()=>{const ids=[...items].filter(([,x])=>x.pi&&x.pi.none&&!x.pi.off).map(([id])=>id);
@@ -847,7 +856,8 @@ document.addEventListener("close",e=>{if(e.target.tagName==="DIALOG"&&e.target.c
 function toast(m,fn,ms){const h=toastHost();if($("toast").parentNode!==h)h.appendChild($("toast"));$("tm").textContent=m;undo=fn;$("tu").classList.toggle("hide",!fn);$("toast").style.display="flex";clearTimeout(toast.t);toast.t=setTimeout(()=>{$("toast").style.display="none"},ms||5000)}
 $("tu").onclick=()=>{if(undo)undo();undo=null;$("toast").style.display="none"};
 
-async function put(id,x){try{await dbPut(id,x)}catch(e){toast("Could not save on this device")}}
+const saveErr=e=>e&&e.name==="QuotaExceededError"?"Could not save: this phone's storage is full":"Could not save on this device. Close SuperTrack completely and open it again";
+async function put(id,x){try{await dbPut(id,x)}catch(e){toast(saveErr(e),null,8000)}}
 $("f").onsubmit=async e=>{
   e.preventDefault();
   const old=edit?items.get(edit):null;
@@ -1299,7 +1309,7 @@ function readImport(text,name){
 async function restoreBackup(arr){
   const rows=[];
   for(const r of arr.slice(0,MAXROWS)){const id=/^[\w-]{8,64}$/.test(r.id||"")?r.id:newId();const x=clean(r);if(x.t)rows.push({id,...x})}
-  try{await dbPutMany(rows)}catch(e){toast("Could not save on this device");return}
+  try{await dbPutMany(rows)}catch(e){toast(saveErr(e),null,8000);return}
   for(const r of rows){const{id,...x}=r;items.set(id,x)}
   $("idlg").close();render();showBackup();toast("Restored "+rows.length+(rows.length===1?" entry":" entries")+" from backup");
 }
@@ -1381,7 +1391,7 @@ $("igo").onclick=async()=>{
   const before=[...ch.keys()].map(id=>({id,...items.get(id)}));
   const changed=[...ch].map(([id,x])=>({id,...x}));
   $("igo").disabled=true;
-  try{await dbPutMany(rows.concat(changed))}catch(e){toast("Could not save on this device");$("igo").disabled=false;return}
+  try{await dbPutMany(rows.concat(changed))}catch(e){toast(saveErr(e),null,8000);$("igo").disabled=false;return}
   for(const r of rows.concat(changed)){const{id,...x}=r;items.set(id,x)}
   queueTv(rows.concat(changed).filter(r=>r.type==="show"&&!(r.tv&&r.tv.id)).map(r=>r.id));
   queuePosters(rows.filter(r=>r.type!=="show").map(r=>r.id));
@@ -1618,7 +1628,7 @@ function drawGm(id){
 
 (async()=>{
   try{
-    idb=await openDb();
+    idb=await openDb();hookDb();
     wKey=String(await metaGet("tmdbKey").catch(()=>"")||"");wCC=String(await metaGet("tmdbCC").catch(()=>"")||"");if(!WCC.includes(wCC))wCC=defCC();
     const old=[];
     for(const r of await dbAll()){const{id,...x}=r;const c=clean(x);items.set(id,c);if(!("s" in r)||"r" in r||(c.s5&&!r.s5)||c.s!==r.s)old.push({id,...c})}
