@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="90";
+const VERSION="91";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -1488,8 +1488,32 @@ const SVC=[
   [/crunchyroll/,q=>"https://www.crunchyroll.com/search?q="+q],
   [/tubi/,q=>"https://tubitv.com/search/"+q]];
 const svcUrl=(name,title)=>{const n=String(name).toLowerCase();for(const [re,f] of SVC)if(re.test(n))return f(encodeURIComponent(title));return ""};
-const svcChip=(name,title,inner,fallback)=>{const u=svcUrl(name,title)||fallback||"";
-  return u?`<a class="wpc" href="${esc(u)}" target="_blank" rel="noopener noreferrer" aria-label="${esc((svcUrl(name,title)?"Search "+name+" for ":"Where to watch ")+title)}">${inner}<span class="go" aria-hidden="true">↗</span></a>`:`<span class="wpc">${inner}</span>`};
+/* on a phone, try the service's own app first; these app links aren't documented by the services,
+   so if the app doesn't open within a moment (not installed, or link not understood) the website opens instead */
+const APPS=[
+  [/amazon channel|amazon|prime video/,q=>"aiv://aiv/search?phrase="+q],
+  [/apple tv/,q=>"videos://"],
+  [/netflix/,q=>"nflx://www.netflix.com/search?q="+q],
+  [/disney/,q=>"disneyplus://"],
+  [/hulu/,q=>"hulu://"],
+  [/\bhbo\b|^max\b/,q=>"hbomax://"],
+  [/peacock/,q=>"peacock://"],
+  [/paramount/,q=>"pplus://"],
+  [/youtube/,q=>"youtube://www.youtube.com/results?search_query="+q],
+  [/crunchyroll/,q=>"crunchyroll://"]];
+const onPhone=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent));
+const appUrl=(name,title)=>{if(!onPhone)return "";const n=String(name).toLowerCase();for(const [re,f] of APPS)if(re.test(n))return f(encodeURIComponent(title));return ""};
+document.addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("a[data-app]");if(!a||e.defaultPrevented)return;
+  e.preventDefault();const web=a.href;let gone=false;
+  const left=()=>{if(document.visibilityState==="hidden")gone=true};
+  document.addEventListener("visibilitychange",left);addEventListener("pagehide",left);addEventListener("blur",left,{once:true});
+  location.href=a.dataset.app;
+  setTimeout(()=>{document.removeEventListener("visibilitychange",left);removeEventListener("pagehide",left);
+    if(gone||document.visibilityState!=="visible")return;
+    /* the Home Screen app shows outside sites in a sheet you close with Done; in Safari, keep SuperTrack open in its tab */
+    if(matchMedia("(display-mode: standalone)").matches||navigator.standalone)location.href=web;else if(!window.open(web,"_blank","noopener"))location.href=web},1400)});
+const svcChip=(name,title,inner,fallback)=>{const u=svcUrl(name,title)||fallback||"",ap=svcUrl(name,title)&&appUrl(name,title);
+  return u?`<a class="wpc" href="${esc(u)}"${ap?` data-app="${esc(ap)}"`:""} target="_blank" rel="noopener noreferrer" aria-label="${esc((svcUrl(name,title)?"Search "+name+" for ":"Where to watch ")+title)}">${inner}<span class="go" aria-hidden="true">↗</span></a>`:`<span class="wpc">${inner}</span>`};
 
 /* ---- first released on: the streaming service or TV network TVmaze lists for the show ---- */
 const ccName=c=>{try{return new Intl.DisplayNames([navigator.language||"en"],{type:"region"}).of(c)}catch(e){return c}};
