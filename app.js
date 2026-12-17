@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="91";
+const VERSION="92";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -1511,7 +1511,7 @@ document.addEventListener("click",e=>{const a=e.target.closest&&e.target.closest
   setTimeout(()=>{document.removeEventListener("visibilitychange",left);removeEventListener("pagehide",left);
     if(gone||document.visibilityState!=="visible")return;
     /* the Home Screen app shows outside sites in a sheet you close with Done; in Safari, keep SuperTrack open in its tab */
-    if(matchMedia("(display-mode: standalone)").matches||navigator.standalone)location.href=web;else if(!window.open(web,"_blank","noopener"))location.href=web},1400)});
+    if(matchMedia("(display-mode: standalone)").matches||navigator.standalone)location.href=web;else{const w=window.open(web,"_blank");if(w)w.opener=null;else location.href=web}},1400)});
 const svcChip=(name,title,inner,fallback)=>{const u=svcUrl(name,title)||fallback||"",ap=svcUrl(name,title)&&appUrl(name,title);
   return u?`<a class="wpc" href="${esc(u)}"${ap?` data-app="${esc(ap)}"`:""} target="_blank" rel="noopener noreferrer" aria-label="${esc((svcUrl(name,title)?"Search "+name+" for ":"Where to watch ")+title)}">${inner}<span class="go" aria-hidden="true">↗</span></a>`:`<span class="wpc">${inner}</span>`};
 
