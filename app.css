@@ -244,3 +244,4 @@ h1{letter-spacing:0;font-weight:700}
 .item h2{font-weight:500;letter-spacing:.01em}
 details>summary{font-family:Oswald,Inter,sans-serif;font-weight:500;letter-spacing:.01em}details>summary small{font-family:Inter,sans-serif;letter-spacing:0}
 input[type=checkbox]{accent-color:var(--acc)}
+.mcin{display:flex;gap:6px;align-items:center}.mcin input{flex:1;min-width:0;text-align:center}.mcin .btn{min-width:44px;padding:0;flex:none}

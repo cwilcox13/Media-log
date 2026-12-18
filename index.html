@@ -52,6 +52,10 @@
     <label>Finished on<input id="fd" type="date"></label>
     <label>Released<input id="frd" inputmode="numeric" maxlength="10" placeholder="Year" autocomplete="off"></label>
   </div>
+  <div class="row hide" id="mcrow">
+    <label class="mcf">Chapters read<span class="mcin"><button type="button" class="btn" id="fmcm" aria-label="One chapter less">−</button><input id="fmc" inputmode="decimal" maxlength="7" autocomplete="off" placeholder="0"><button type="button" class="btn" id="fmcp" aria-label="One chapter more">+</button></span><span class="src" id="fmcof"></span></label>
+    <label class="mcf">Volumes read<span class="mcin"><button type="button" class="btn" id="fmvm" aria-label="One volume less">−</button><input id="fmv" inputmode="decimal" maxlength="6" autocomplete="off" placeholder="0"><button type="button" class="btn" id="fmvp" aria-label="One volume more">+</button></span><span class="src" id="fmvof"></span></label>
+  </div>
   <div class="row hide" id="pfrow">
     <label class="wide"><span id="pflab">Platform</span><input id="fpf" maxlength="60" autocomplete="off" list="pflist" placeholder="e.g. Kindle"></label>
   </div>
