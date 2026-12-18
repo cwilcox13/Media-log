@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="93";
+const VERSION="94";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -204,7 +204,7 @@ const SORTS=[["upd","Recently updated"],["leftfew","Fewest episodes left"],["lef
 let sortSig="";
 function sortOpts(){const searching=!!$("q").value.trim(),sig=tab+"|"+ftype+"|"+searching+"|"+sorts[tab];if(sig===sortSig)return;sortSig=sig;
   const ok=k=>/^left/.test(k)?tab==="doing"&&(ftype==="show"||ftype==="manga")&&!searching:k==="rate"?tab!=="now":k==="date"?tab==="done":k==="series"?!searching&&!!SERIES[ftype]:true;
-  $("so").innerHTML=SORTS.filter(s=>ok(s[0])).map(s=>`<option value="${s[0]}">${ftype==="manga"?s[1].replace("episodes","chapters"):s[1]}</option>`).join("");
+  $("so").innerHTML=SORTS.filter(s=>ok(s[0])).map(s=>`<option value="${s[0]}">${ftype==="manga"?s[1].replace(" episodes left"," left to read"):s[1]}</option>`).join("");
   $("so").value=ok(sorts[tab])?sorts[tab]:"upd";if(!$("so").value)$("so").value="upd"}
 $("so").onchange=()=>{setTimeout(()=>{lookNote();if(/^rel/.test($("so").value)&&!pBusy)queueAllPosters()},0);sorts[tab]=$("so").value;try{localStorage.setItem("sorts",JSON.stringify(sorts))}catch(e){}resetRender()};
 function setTab(t){tab=t;try{localStorage.setItem("tab",t)}catch(e){}
@@ -607,21 +607,25 @@ function queueStale(){queueTv([...items].filter(([,x])=>stale(x)).sort((a,b)=>b[
 
 /* ---- manga progress: chapters and volumes read; totals come from AniList when the series has ended ---- */
 const mcTot=x=>{const m=x.ml&&!x.ml.none?x.ml:null;return {ch:m?m.ch:0,vo:m?m.vo:0,done:!!m&&m.ast==="FINISHED",run:!!m&&m.ast==="RELEASING"}};
+/* counted in volumes when the series has them (or you count volumes), otherwise in chapters */
+const byVol=x=>{const t=mcTot(x);return t.vo>0||!!(x.mc&&x.mc.v)};
 function mcProg(x){const t=mcTot(x),c=(x.mc&&x.mc.c)||0,v=(x.mc&&x.mc.v)||0;
-  return t.ch?{tot:t.ch,seen:Math.min(c,t.ch),unit:"chapters"}:t.vo?{tot:t.vo,seen:Math.min(v,t.vo),unit:"volumes"}:null}
+  return byVol(x)?(t.vo?{tot:t.vo,seen:Math.min(v,t.vo),unit:"volumes"}:null):t.ch?{tot:t.ch,seen:Math.min(c,t.ch),unit:"chapters"}:null}
 const fmtN=n=>String(Math.round(n*10)/10);
 function mcBits(id,x){const t=mcTot(x),c=(x.mc&&x.mc.c)||0,v=(x.mc&&x.mc.v)||0;
   const parts=[];if(c||t.ch)parts.push("Ch "+fmtN(c)+(t.ch?"/"+t.ch:""));if(v||t.vo)parts.push("Vol "+fmtN(v)+(t.vo?"/"+t.vo:""));
   const p=mcProg(x),lf=/^left/.test($("so").value)&&p&&p.tot>p.seen?` · ${fmtN(p.tot-p.seen)} ${p.unit} left`:"";
   const meta=(parts.length&&x.st!=="want"?" · "+parts.join(" · "):"")+lf+(x.st==="doing"&&t.run?" · ongoing":"");
   const bar=p&&x.st!=="want"?`<progress max="${p.tot}" value="${p.seen}" aria-label="${fmtN(p.seen)} of ${p.tot} ${p.unit} read"></progress>`:"";
-  const nxt=Math.floor(c)+1,btn=x.st==="doing"&&!(t.ch&&c>=t.ch)?`<button class="nx" type="button" data-ch="${esc(id)}" aria-label="Mark chapter ${nxt} read">✓ Ch ${nxt}</button>`:"";
+  const vol=byVol(x),cur=vol?v:c,tot=vol?t.vo:t.ch,nxt=Math.floor(cur)+1;
+  const btn=x.st==="doing"&&!(tot&&cur>=tot)?`<button class="nx" type="button" data-ch="${esc(id)}" aria-label="Mark ${vol?"volume":"chapter"} ${nxt} read">✓ ${vol?"Vol":"Ch"} ${nxt}</button>`:"";
   return [meta,bar,btn]}
-async function nextChapter(id){const x=items.get(id);if(!x||x.type!=="manga")return;const t=mcTot(x),c=Math.floor((x.mc&&x.mc.c)||0)+1;
-  const y=clean({...x,mc:{c,v:(x.mc&&x.mc.v)||0},st:x.st==="want"?"doing":x.st,up:Date.now()});items.set(id,y);render();await put(id,y);
+async function nextChapter(id){const x=items.get(id);if(!x||x.type!=="manga")return;const t=mcTot(x),vol=byVol(x),c0=(x.mc&&x.mc.c)||0,v0=(x.mc&&x.mc.v)||0;
+  const n=Math.floor(vol?v0:c0)+1,tot=vol?t.vo:t.ch,word=vol?"volume":"chapter";
+  const y=clean({...x,mc:vol?{c:c0,v:n}:{c:n,v:v0},st:x.st==="want"?"doing":x.st,up:Date.now()});items.set(id,y);render();await put(id,y);
   const undo=()=>{items.set(id,x);render();put(id,x)};
-  if(t.done&&t.ch&&c>=t.ch){finishItem(id);const z=items.get(id);if(z&&z.st==="done")toast("Read chapter "+c+", the last one: marked Finished",undo);return}
-  toast("Read chapter "+c+" of “"+x.t.slice(0,30)+"”"+(t.ch?" · "+(t.ch-c)+" left":""),undo)}
+  if(t.done&&tot&&n>=tot){finishItem(id);const z=items.get(id);if(z&&z.st==="done")toast("Read "+word+" "+n+", the last one: marked Finished",undo);return}
+  toast("Read "+word+" "+n+" of “"+x.t.slice(0,30)+"”"+(tot?" · "+(tot-n)+" left":""),undo)}
 /* the Chapters / Volumes boxes in the edit form */
 function drawMc(){const on=$("fy").value==="manga";$("mcrow").classList.toggle("hide",!on);if(!on)return;
   const x=edit&&items.get(edit),t=x?mcTot(x):{ch:0,vo:0};
