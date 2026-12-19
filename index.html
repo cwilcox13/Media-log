@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://covers.openlibrary.org https://archive.org https://*.archive.org https://upload.wikimedia.org https://static.tvmaze.com https://image.tmdb.org https://s4.anilist.co https://cdn.akamai.steamstatic.com https://shared.akamai.steamstatic.com; manifest-src 'self'; worker-src 'self'; connect-src https://covers.openlibrary.org https://archive.org https://*.archive.org https://api.themoviedb.org https://image.tmdb.org https://s4.anilist.co https://cdn.akamai.steamstatic.com https://shared.akamai.steamstatic.com https://graphql.anilist.co https://openlibrary.org https://www.wikidata.org https://en.wikipedia.org https://api.tvmaze.com https://upload.wikimedia.org https://static.tvmaze.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://books.google.com https://covers.openlibrary.org https://archive.org https://*.archive.org https://upload.wikimedia.org https://static.tvmaze.com https://image.tmdb.org https://s4.anilist.co https://cdn.akamai.steamstatic.com https://shared.akamai.steamstatic.com; manifest-src 'self'; worker-src 'self'; connect-src https://covers.openlibrary.org https://archive.org https://*.archive.org https://api.themoviedb.org https://image.tmdb.org https://s4.anilist.co https://cdn.akamai.steamstatic.com https://shared.akamai.steamstatic.com https://graphql.anilist.co https://www.googleapis.com https://books.google.com https://openlibrary.org https://www.wikidata.org https://en.wikipedia.org https://api.tvmaze.com https://upload.wikimedia.org https://static.tvmaze.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#121216">
@@ -111,6 +111,13 @@
     <div id="imps"></div>
   </section>
   <section class="grid">
+    <h3>Book search</h3>
+    <p class="src">Book suggestions come from Google Books as well as Open Library and Wikipedia. Without a key it works until Google's shared daily limit runs out. If book suggestions stop, add a free key of your own: at console.cloud.google.com create a project, turn on the <b>Books API</b>, then Credentials → Create credentials → API key. Restrict it to websites <b>cwilcox13.github.io/*</b> and to the Books API, then paste it here. It stays on this phone and isn't in backups.</p>
+    <label>Google Books API key (optional)<input id="gkey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza…"></label>
+    <div class="btns"><button class="btn pri" id="gsave" type="button">Save</button><button class="btn hide" id="gclr" type="button">Remove key</button></div>
+    <p class="src" id="gstat"></p>
+  </section>
+  <section class="grid">
     <h3>Where to watch</h3>
     <p class="src">Each TV show and movie can show where it streams, is free, or can be rented or bought in your country right now, from TMDB (streaming data by JustWatch). It needs a free TMDB API key: create an account at themoviedb.org, open Settings → API, request a key, then paste the <b>API Key</b> or <b>API Read Access Token</b> here. The key stays on this phone and isn't included in backups.</p>
     <label>TMDB API key<input id="wkey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your key or read access token"></label>
@@ -120,7 +127,7 @@
   </section>
   <section class="grid">
     <h3>Privacy</h3>
-    <p class="src">Your entries are never sent anywhere. Two things leave the phone: what you type in the Title box, sent to Wikipedia and AniList to suggest titles (and to Open Library for books, Wikidata and, with your key, TMDB to find series), and the names or IMDb IDs of TV shows in your log, sent to TVmaze to get their seasons and episodes. Titles are also looked up on Wikipedia to find posters, and each poster is downloaded once from Wikipedia or TVmaze. If you add a TMDB key, the IMDb IDs or names of TV shows and movies you open are also sent to TMDB to find where they stream. Titles of manga you open are sent to AniList to find official places to read them. Titles and authors of books you open are sent to Open Library to check for free copies. Titles of games you open are sent to Wikidata to find their platforms and stores. None of them sees what you watched, rated or wrote. Summaries come from TMDB (movies, with your key), Wikipedia or Open Library, looked up by title when you open an entry. For you (TV) sends TMDB the TV shows you rated highest, to get recommendations; never the ratings themselves.</p>
+    <p class="src">Your entries are never sent anywhere. Two things leave the phone: what you type in the Title box, sent to Wikipedia and AniList to suggest titles (and to Google Books and Open Library for books, Wikidata and, with your key, TMDB to find series), and the names or IMDb IDs of TV shows in your log, sent to TVmaze to get their seasons and episodes. Titles are also looked up on Wikipedia to find posters, and each poster is downloaded once from Wikipedia or TVmaze. If you add a TMDB key, the IMDb IDs or names of TV shows and movies you open are also sent to TMDB to find where they stream. Titles of manga you open are sent to AniList to find official places to read them. Titles and authors of books you open are sent to Open Library to check for free copies. Titles of games you open are sent to Wikidata to find their platforms and stores. None of them sees what you watched, rated or wrote. Summaries come from TMDB (movies, with your key), Wikipedia or Open Library, looked up by title when you open an entry. For you (TV) sends TMDB the TV shows you rated highest, to get recommendations; never the ratings themselves.</p>
   </section>
 </form></dialog>
 

@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="98";
+const VERSION="99";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -58,7 +58,7 @@ const cleanBn=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date
   if(v.none)return {...o,none:1,...(v.k?{k:1}:{})};
   if(v.r&&!BNHOST.test(v.u||""))return {...o,none:1,r:1};
   return BNHOST.test(v.u||"")?{...o,u:v.u,b:v.b===0?0:1,...(v.r?{r:1}:{})}:null};
-const IMGHOST=/^https:\/\/(upload\.wikimedia\.org|static\.tvmaze\.com|covers\.openlibrary\.org)\/[^\s"'<>]{1,500}$/;
+const IMGHOST=/^https:\/\/(upload\.wikimedia\.org|static\.tvmaze\.com|covers\.openlibrary\.org|books\.google\.com)\/[^\s"'<>]{1,500}$/;
 const cleanPi=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};
   if(v.own)return {...o,own:1,b:1,off:1};if(v.none)return {...o,none:1,...(v.off?{off:1}:{})};
   if(!IMGHOST.test(v.u||""))return null;return {...o,u:v.u,...(v.b===1||v.b===0?{b:v.b}:{}),...(v.r?{r:1}:{})}};
@@ -514,7 +514,7 @@ const cleanSr=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date
 const cleanMc=v=>{if(!v||typeof v!=="object")return null;const n=(x,m)=>Math.min(m,Math.max(0,Math.round((+x||0)*10)/10));const o={c:n(v.c,99999),v:n(v.v,9999)};return o.c||o.v?o:null};
 const cleanSm=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};
   const t=String(v.t||"").replace(/\s+/g," ").trim().slice(0,1500);if(!t)return null;
-  return {...o,t,s:["TMDB","Wikipedia","Open Library","AniList"].includes(v.s)?v.s:"",u:/^https:\/\/[^\s"'<>]{3,300}$/.test(v.u||"")?v.u:""}};
+  return {...o,t,s:["TMDB","Wikipedia","Open Library","AniList","Google Books"].includes(v.s)?v.s:"",u:/^https:\/\/[^\s"'<>]{3,300}$/.test(v.u||"")?v.u:""}};
 const smStale=x=>!x.sm||Date.now()-x.sm.at>(x.sm.none?14:60)*864e5;
 async function wikiIntro(title){
   const u="https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&redirects=1&prop=extracts&exintro=1&explaintext=1&exsentences=5&titles="+encodeURIComponent(title);
@@ -543,7 +543,7 @@ function drawPickSm(){const el=$("fsum");if(!$("dlg").open||edit)return;
   el.innerHTML=p.busy?'<p class="src">Looking up a summary…</p>':`<p class="sumt" role="button" tabindex="0" title="Show more">${esc(p.sm.t)}</p><p class="src">From ${p.sm.u?`<a class="lnk" href="${esc(p.sm.u)}" target="_blank" rel="noopener noreferrer">${esc(p.sm.s)}</a>`:esc(p.sm.s)}</p>`}
 async function pickSummary(x){
   const me={t:x.t,busy:true,sm:null};pickedSm=me;
-  if(x.d)me.sm={t:x.d,s:"AniList",u:x.du||""};
+  if(x.d)me.sm={t:x.d,s:x.ds||"AniList",u:x.du||""};
   if(me.sm||!navigator.onLine){me.busy=false;drawPickSm();return}
   drawPickSm();
   try{ if(x.w)me.sm=await wikiIntro(x.w);
@@ -1155,6 +1155,26 @@ async function olSug(q,signal){
 const olCover=async x=>{try{const r=await fetch("https://openlibrary.org/search.json?limit=3&fields=title,cover_i,first_publish_year&title="+encodeURIComponent(x.t)+(x.c?"&author="+encodeURIComponent(x.c):""),{credentials:"omit",referrerPolicy:"no-referrer"});
   const j=r.ok?await r.json():null,d=((j&&j.docs)||[]).find(d=>+d.cover_i>0&&nameKey(d.title)===nameKey(x.t))||((j&&j.docs)||[]).find(d=>+d.cover_i>0);
   return d?{u:"https://covers.openlibrary.org/b/id/"+Math.floor(+d.cover_i)+"-M.jpg",y:+d.first_publish_year>0?String(d.first_publish_year):""}:null}catch(e){return null}};
+/* books from Google Books: the biggest catalogue, so new, indie and Kindle-only books turn up. Works without a key
+   until Google's shared daily limit runs out; a free key of your own (Settings) lifts that */
+let gKey="",gNote="";
+const GBJUNK=/\b(summary (of|and analysis)|study guide|sparknotes|cliffsnotes|workbook|analysis of|trivia|quiz|coloring book|book review|conversation starters|boxed set|box set|collection set)\b/i;
+async function gbSug(q,signal){
+  const r=await fetch("https://www.googleapis.com/books/v1/volumes?maxResults=20&printType=books&orderBy=relevance&fields=items(id,volumeInfo(title,subtitle,authors,publishedDate,imageLinks/thumbnail,description,canonicalVolumeLink,language))&q="+encodeURIComponent(q)+(gKey?"&key="+encodeURIComponent(gKey):""),{signal,credentials:"omit",referrerPolicy:"no-referrer"});
+  if(r.status===429||r.status===403){gNote=gKey?"Google Books didn't accept your key, or its daily limit is used up.":"Google Books is busy right now. A free key in Settings → Book search fixes this.";throw new Error("limit")}
+  if(!r.ok)throw new Error("lookup failed");gNote="";const j=await r.json(),seen=new Set(),out=[];
+  for(const it of (j&&j.items)||[]){const v=it&&it.volumeInfo;if(!v||!v.title||!/^[\w-]{6,20}$/.test(it.id||""))continue;
+    const t=cut(v.title,200).trim(),sub=cut(v.subtitle,150).trim(),by=cut((v.authors||[])[0],120);
+    if(!by||GBJUNK.test(t+" "+sub))continue;
+    const k=nameKey(t)+"|"+nameKey(by).split(" ").pop();if(seen.has(k))continue;seen.add(k);
+    const y=(String(v.publishedDate||"").match(/^\d{4}/)||[""])[0];
+    /* "The Expanse, Book 1" or "A Mistborn Novel #2" in the subtitle tells the series */
+    const sm=sub.match(/^(?:(?:an?|the)\s+)?(.+?)(?:,|\s+series|\s+novel|\s+saga|\s+trilogy)?\s*(?:book|volume|vol\.|#|part)\s*(\d{1,3})\b/i);
+    const d=String(v.description||"").replace(/<\/p>\s*<p>/gi,"\n\n").replace(/<br\s*\/?>/gi,"\n").replace(/<[^>]*>/g,"").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&amp;/g,"&").split(/\n\s*\n/)[0].trim().slice(0,1500);
+    const th=v.imageLinks&&v.imageLinks.thumbnail?"https://books.google.com/books/content?id="+encodeURIComponent(it.id)+"&printsec=frontcover&img=1&zoom=1":"";
+    out.push({t,c:by,type:"book",y,se:sm?cut(sm[1],150):"",sn:sm?sm[2]:"",d,ds:"Google Books",du:/^https:\/\/(books|play)\.google\.com\//.test(v.canonicalVolumeLink||"")?v.canonicalVolumeLink:"",
+      m:label("book")+" · "+(sub?sub+" · ":"")+(y?y+" ":"")+"by "+by,p:th})}
+  return out}
 /* manga from AniList: finds series Wikipedia files under an anime or "media franchise" page */
 const SUGQ="query($s:String){Page(perPage:6){media(search:$s,type:MANGA,sort:SEARCH_MATCH,isAdult:false){title{english romaji}format countryOfOrigin startDate{year}siteUrl description(asHtml:false) staff(perPage:1,sort:RELEVANCE){nodes{name{full}}}}}}";
 async function anilistSug(q,signal){
@@ -1169,33 +1189,35 @@ async function anilistSug(q,signal){
 /* search every category at once; titles starting with what you typed come first */
 async function search(q,signal){
   const ql=q.toLowerCase();
-  const [w,a,tc,ol]=await Promise.all([wiki(q,signal).catch(()=>null),OFFER.some(o=>o[0]==="manga")?anilistSug(q,signal).catch(()=>null):[],
+  const [w,a,tc,ol,gb]=await Promise.all([wiki(q,signal).catch(()=>null),OFFER.some(o=>o[0]==="manga")?anilistSug(q,signal).catch(()=>null):[],
     wKey&&q.length>=3?tmdb("/search/collection?query="+encodeURIComponent(q)).catch(()=>null):null,
-    OFFER.some(o=>o[0]==="book")&&q.length>=3?olSug(q,signal).catch(()=>null):null]);
+    OFFER.some(o=>o[0]==="book")&&q.length>=3?olSug(q,signal).catch(()=>null):null,
+    OFFER.some(o=>o[0]==="book")&&q.length>=3?gbSug(q,signal).catch(()=>null):null]);
   const cols=((tc&&tc.results)||[]).filter(c=>c&&c.id&&c.name).slice(0,2).map(c=>({t:String(c.name).replace(/\s+collection$/i,"").slice(0,200),type:"film",ser:{src:"tmdb",id:+c.id},m:"Series · Movies · tap to see them all"}));
-  if(!w&&!a&&!ol)throw new Error("lookup failed");
+  if(!w&&!a&&!ol&&!gb)throw new Error("lookup failed");
   const wl=(w||[]).filter(x=>!(x.ser&&x.type==="film"&&cols.length)).slice(0,7).concat(cols),have=new Set(wl.filter(x=>x.type==="manga").map(x=>nameKey(x.t)));
   const al=(a||[]).filter(x=>!have.has(nameKey(x.t))).slice(0,3);
   const haveB=new Set(wl.filter(x=>x.type==="book"&&!x.ser).map(x=>nameKey(x.t))),seenB=new Set();
-  const bl=(ol||[]).filter(x=>{const k=nameKey(x.t);if(haveB.has(k)||seenB.has(k))return false;seenB.add(k);return true}).slice(0,4);
-  const all=wl.map((x,i)=>({x,i})).concat(al.map((x,j)=>({x,i:1.5+j*2})),bl.map((x,j)=>({x,i:1.2+j*1.6})))   /* AniList manga mixed in near the top */
+  const fresh=x=>{const k=nameKey(x.t);if(haveB.has(k)||seenB.has(k))return false;seenB.add(k);return true};
+  const gl=(gb||[]).filter(fresh).slice(0,5),bl=(ol||[]).filter(fresh).slice(0,gl.length?2:4);
+  const all=wl.map((x,i)=>({x,i})).concat(al.map((x,j)=>({x,i:1.5+j*2})),gl.map((x,j)=>({x,i:0.9+j*1.3})),bl.map((x,j)=>({x,i:2.2+j*2})))   /* AniList manga mixed in near the top */
     .map(o=>({...o,s:o.x.t.toLowerCase().startsWith(ql)?0:1}));
   all.sort((a,b)=>a.s-b.s||a.i-b.i);
-  return {src:[wl.length&&"Wikipedia",al.length&&"AniList",bl.length&&"Open Library"].filter(Boolean).join(", ").replace(/, ([^,]*)$/," and $1")||"Wikipedia",list:all.map(a=>a.x)};
+  return {src:[wl.length&&"Wikipedia",al.length&&"AniList",gl.length&&"Google Books",bl.length&&"Open Library"].filter(Boolean).join(", ").replace(/, ([^,]*)$/," and $1")||"Wikipedia",list:all.map(a=>a.x)};
 }
 function hideSug(){$("sug").classList.add("hide");$("sugsrc").classList.add("hide");$("ft").setAttribute("aria-expanded","false");sugList=[];sugIdx=-1}
 function drawSug(online,src){
   const q=$("ft").value.trim().toLowerCase();
   const mine=q.length<2?[]:[...items.entries()].filter(([id,x])=>id!==edit&&x.t.toLowerCase().includes(q)).slice(0,3).map(([id,x])=>({id,t:x.t,type:x.type,m:"Already in your log · "+TYPES.find(t=>t[0]===x.type)[1]+" · tap to open"}));
   const seen=new Set(mine.map(x=>x.t.toLowerCase()+"|"+x.type));
-  const web=(online||[]).filter(x=>{if(!x.t||(!x.ser&&seen.has(x.t.toLowerCase()+"|"+x.type)))return false;const k=x.t.toLowerCase()+"|"+x.m;if(seen.has(k))return false;seen.add(k);return true}).slice(0,8);
+  const web=(online||[]).filter(x=>{if(!x.t||(!x.ser&&seen.has(x.t.toLowerCase()+"|"+x.type)))return false;const k=x.t.toLowerCase()+"|"+x.m;if(seen.has(k))return false;seen.add(k);return true}).slice(0,10);
   const exact=web.find(x=>!x.ser&&x.t.toLowerCase()===q);
   if(exact&&!edit&&!typeSetByHand&&[...$("fy").options].some(o=>o.value===exact.type)){$("fy").value=exact.type;syncSeries()}
   sugList=mine.concat(web);sugIdx=-1;
-  if(!sugList.length){hideSug();return}
+  if(!sugList.length){hideSug();if(gNote&&q.length>=3&&online){$("sugsrc").textContent=gNote;$("sugsrc").classList.remove("hide")}return}
   $("sug").innerHTML=sugList.map((x,i)=>`<li role="option" id="sug${i}" data-i="${i}" aria-selected="false"${x.id?' class="mine"':""}><b>${esc(x.t)}</b>${x.m?`<small>${esc(x.m)}</small>`:""}</li>`).join("");
   $("sug").classList.remove("hide");$("ft").setAttribute("aria-expanded","true");
-  $("sugsrc").textContent=web.length&&src?"Suggestions from "+src:"";$("sugsrc").classList.toggle("hide",!(web.length&&src));
+  const gn=gNote&&q.length>=3?" · "+gNote:"";$("sugsrc").textContent=(web.length&&src?"Suggestions from "+src:"")+gn;$("sugsrc").classList.toggle("hide",!(web.length&&src)&&!gn);
 }
 function lookup(){
   clearTimeout(sugTimer);if(sugCtl)sugCtl.abort();
@@ -1208,8 +1230,8 @@ function lookup(){
     const ctl=sugCtl=new AbortController();
     try{
       const c=await search(q,ctl.signal);
-      cache.set(key,c);if(ctl===sugCtl&&$("dlg").open&&$("ft").value.trim()===q)drawSug(c.list,c.src);
-    }catch(e){/* offline or blocked: keep any matches from your own log */}
+      if(!gNote)cache.set(key,c);if(ctl===sugCtl&&$("dlg").open&&$("ft").value.trim()===q)drawSug(c.list,c.src);
+    }catch(e){/* offline or blocked: keep any matches from your own log */if(gNote&&ctl===sugCtl&&$("dlg").open&&$("ft").value.trim()===q)drawSug([],"")}
   },300);
 }
 function pick(i){
@@ -1218,6 +1240,7 @@ function pick(i){
   if(x.ser){hideSug();openSeries(x);return}
   $("ft").value=x.t;if(x.type&&[...$("fy").options].some(o=>o.value===x.type)){$("fy").value=x.type;syncSeries()}if(x.c&&!$("fc").value.trim())$("fc").value=x.c;if(x.y&&!$("frd").value.trim())$("frd").value=x.y;
   pickedPoster=x.p&&x.type!=="show"?{t:x.t,u:x.p}:null;drawFormPoster();
+  if(x.se&&!$("fse").value.trim()){$("fse").value=x.se;if(x.sn&&!$("fsn").value.trim())$("fsn").value=x.sn}
   if(!edit){pickSummary(x);pickSeries(x)}
   hideSug();$("ft").blur(); /* a suggestion fills the title, so put the keyboard away */
 }
@@ -1561,7 +1584,7 @@ $("cgo").onclick=async()=>{
     for(const r of gone){const{id,...x}=r;items.set(id,x)}importLog=log;metaSet("imports",importLog).catch(()=>{});render();showBackup();
   },12000);
 };
-$("set").onclick=()=>{showWpSettings();showBackup();drawImports();showPosterStats();showDupCount();rfStat();$("sdlg").showModal()};
+$("set").onclick=()=>{showWpSettings();showGbSettings();showBackup();drawImports();showPosterStats();showDupCount();rfStat();$("sdlg").showModal()};
 $("sx").onclick=()=>$("sdlg").close();
 $("imp").onclick=()=>{$("sdlg").close();imp=null;$("iupd").checked=false;$("ipaste").value="";$("ierr").classList.add("hide");$("is2").classList.add("hide");$("is1").classList.remove("hide");$("idlg").showModal()};
 $("ix").onclick=()=>$("idlg").close();
@@ -1732,6 +1755,16 @@ $("wsave").onclick=async()=>{const k=$("wkey").value.trim(),c=$("wcc").value;
   const changed=k!==wKey||c!==wCC;wKey=k;wCC=c;
   try{await metaSet("tmdbKey",wKey);await metaSet("tmdbCC",wCC)}catch(e){$("wstat").textContent="Could not save on this device";return}
   showWpSettings();$("wstat").textContent=(wKey?"Saved.":"Saved. Add a key to see where shows stream.")+note;if(changed)wErr=""};
+function showGbSettings(){$("gkey").value=gKey;$("gclr").classList.toggle("hide",!gKey);$("gstat").textContent=gKey?"Key saved on this phone.":"No key: Google Books works until its shared daily limit runs out."}
+$("gsave").onclick=async()=>{const k=$("gkey").value.trim();
+  if(k&&!/^AIza[\w-]{35}$/.test(k)){$("gstat").textContent="That doesn't look like a Google API key (39 characters starting AIza).";return}
+  let note="";
+  if(k&&k!==gKey&&navigator.onLine){$("gstat").textContent="Checking the key…";
+    try{const r=await fetch("https://www.googleapis.com/books/v1/volumes?maxResults=1&fields=totalItems&q=dune&key="+encodeURIComponent(k),{credentials:"omit",referrerPolicy:"no-referrer"});
+      if(r.status===400||r.status===403){$("gstat").textContent="Google didn't accept that key. Check that the Books API is turned on for it and that it allows this website.";return}}catch(e){note=" Couldn't reach Google to check it."}}
+  gKey=k;gNote="";try{await metaSet("gbKey",gKey)}catch(e){$("gstat").textContent="Could not save on this device";return}
+  showGbSettings();$("gstat").textContent=(gKey?"Saved.":"Saved without a key.")+note};
+$("gclr").onclick=async()=>{gKey="";try{await metaSet("gbKey","")}catch(e){}showGbSettings();$("gstat").textContent="Key removed from this phone."};
 $("wclr").onclick=async()=>{wKey="";$("wkey").value="";try{await metaSet("tmdbKey","")}catch(e){}showWpSettings();$("wstat").textContent="Key removed from this phone."};
 
 /* ---- where to read manga: official links AniList lists for the series ---- */
@@ -1860,6 +1893,7 @@ function drawGm(id){
   try{
     idb=await openDb();hookDb();
     wKey=String(await metaGet("tmdbKey").catch(()=>"")||"");wCC=String(await metaGet("tmdbCC").catch(()=>"")||"");if(!WCC.includes(wCC))wCC=defCC();
+    gKey=String(await metaGet("gbKey").catch(()=>"")||"");if(!/^AIza[\w-]{35}$/.test(gKey))gKey="";
     const old=[];
     for(const r of await dbAll()){const{id,...x}=r;const c=clean(x);items.set(id,c);if(!("s" in r)||"r" in r||(c.s5&&!r.s5)||c.s!==r.s)old.push({id,...c})}
     if(old.length)dbPutMany(old).catch(()=>{}); /* save star ratings converted to 1–10 */
