@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="97";
+const VERSION="98";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -224,7 +224,7 @@ function openForm(id){$("fmc").dataset.for="-";
   const x=id?items.get(id):clean({type:OFFER.some(o=>o[0]===ftype)?ftype:last?last.type:"film",st:TABS[tab][0],d:tab==="done"?today():""});
   $("dt").textContent=id?x.t:"Add entry";typeSetByHand=false;
   $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fpf").value=x.pf||"";$("fsn").value=x.sn;$("fd").value=x.d;$("frd").value=x.rd||(x.type==="show"&&x.tv&&x.tv.pr?x.tv.pr.slice(0,4):"");$("fn").value=x.n;rating=x.s;rType=x.type;drawRate();
-  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;pickedSm=null;drawFormPoster();drawBn(id,$("fbn"));if(id)$("dt").tabIndex=-1;else $("dt").removeAttribute("tabindex");$("dt").toggleAttribute("autofocus",!!id);$("dlg").showModal();drawSm(id);if(id){$("dt").focus({preventScroll:true})}if(id){ensureBn(id);ensureSm(id);drawSr(id);ensureSr(id)}else $("fsr").innerHTML="";if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id&&items.get(id).type==="game"){drawGm(id);ensureGm(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
+  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;pickedSm=null;pickedSr=null;drawFormPoster();drawBn(id,$("fbn"));if(id)$("dt").tabIndex=-1;else $("dt").removeAttribute("tabindex");$("dt").toggleAttribute("autofocus",!!id);$("dlg").showModal();drawSm(id);if(id){$("dt").focus({preventScroll:true})}if(id){ensureBn(id);ensureSm(id);drawSr(id);ensureSr(id)}else $("fsr").innerHTML="";if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id&&items.get(id).type==="game"){drawGm(id);ensureGm(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
 }
 $("add").onclick=()=>openForm(null);
 /* closing a window hands focus back to the row you tapped, which then shows a focus ring: drop it unless you're using a keyboard */
@@ -396,6 +396,14 @@ async function ensureSr(id,force){
     const y=clean({...cur,...ch});items.set(id,y);await put(id,y);render()}
   catch(e){}
   finally{srBusy.delete(id);drawSr(id)}}
+/* add every entry of a series that isn't in your log yet, in series order, to Up next; one Undo removes them all */
+function addSeriesParts(type,name,parts,redraw,skip){const ids=[];
+  for(const p of parts){if(!p||!p[0]||(skip&&skip(p))||srFind(p[0],type))continue;const id=newId();
+    const y=clean({t:p[0],type,st:"want",rd:p[1],se:name,sn:p[3]||"",up:Date.now()-ids.length,at:Date.now()});items.set(id,y);put(id,y);ids.push(id)}
+  if(!ids.length)return 0;render();showBackup();queuePosters(ids);redraw();
+  const w={film:"movie",book:"book",game:"game"}[type];
+  toast(ids.length===1?"Added “"+items.get(ids[0]).t.slice(0,30)+"” to Up next":"Added "+ids.length+" "+w+"s to Up next",()=>{for(const id of ids){items.delete(id);dbDel(id).catch(()=>{})}render();redraw()});
+  return ids.length}
 /* the other entries: already in your log (tap to open) or one tap to add to Up next */
 const srFind=(t,type)=>{const k=nameKey(t);for(const [id,x] of items)if(x.type===type&&nameKey(x.t)===k)return id;return null};
 function drawSr(id){const el=$("fsr");if(!$("dlg").open||edit!==id)return;
@@ -408,7 +416,30 @@ function drawSr(id){const el=$("fsr");if(!$("dlg").open||edit!==id)return;
   el.innerHTML=`<h3>Series</h3><p class="sline"><b>${esc(sr.n)}</b>${sr.i?` · ${word} ${esc(sr.i)}${whole?" of "+tot:""}`:""}</p>`
     +(tot>1?`<ol class="srl">${sr.l.map(([t,y,me],k)=>{const o=me?id:srFind(t,x.type),ox=o&&items.get(o);
       return `<li class="${me?"me":""}"><span class="srn">${esc(sr.l[k][3]||"·")}</span><span class="srt">${esc(t)}${y?` <small>${esc(y)}</small>`:""}</span>${me?'<span class="src">This one</span>':ox?`<button class="lnk" type="button" data-sro="${esc(o)}">${esc(TABN[tabOf(ox)])}</button>`:`<button class="btn" type="button" data-sra="${k}">+ Up next</button>`}</li>`}).join("")}</ol>`:"")
+    +srAllBtn(sr.l.filter(p=>!p[2]&&!srFind(p[0],x.type)).length,word)
     +`<p class="src">From <a class="lnk" href="${esc(sr.u)}" target="_blank" rel="noopener noreferrer">${esc(sr.src)}</a></p>`}
+const srAllBtn=(n,word,min=2)=>{const w=word==="film"?"movie":word;return n>=min?`<div class="btns"><button class="btn pri" type="button" data-srall>${n===1?`Add the other ${w}`:`Add the other ${n} ${w}s`} to Up next</button></div>`:""};
+/* in the Add form: the series of the title you picked, looked up before you save */
+let pickedSr=null; /* {t,type,busy,sr} */
+function drawPickSr(){const el=$("fsr");if(!$("dlg").open||edit)return;const p=pickedSr;
+  if(!p||(!p.busy&&!(p.sr&&p.sr.l&&p.sr.l.length>1))){el.innerHTML="";return}
+  if(p.busy){el.innerHTML='<h3>Series</h3><p class="src">Checking for a series…</p>';return}
+  const sr=p.sr,word={film:"movie",book:"book",game:"game"}[p.type],nk=nameKey(p.t);
+  el.innerHTML=`<h3>Series</h3><p class="sline">Part of <b>${esc(sr.n)}</b> · ${sr.l.length} ${word}s</p><ol class="srl">${sr.l.map(([t,y,me],k)=>{const o=srFind(t,p.type),ox=o&&items.get(o),self=me||nameKey(t)===nk;
+      return `<li class="${self?"me":""}"><span class="srn">${esc(sr.l[k][3]||"·")}</span><span class="srt">${esc(t)}${y?` <small>${esc(y)}</small>`:""}</span>${self?'<span class="src">This one</span>':ox?`<span class="src">${esc(TABN[tabOf(ox)])}</span>`:""}</li>`}).join("")}</ol>`
+    +srAllBtn(sr.l.filter(q=>!q[2]&&nameKey(q[0])!==nk&&!srFind(q[0],p.type)).length,p.type,1)
+    +`<p class="src">This one is added when you tap Save. From <a class="lnk" href="${esc(sr.u)}" target="_blank" rel="noopener noreferrer">${esc(sr.src)}</a></p>`}
+async function pickSeries(x){
+  if(!SRT.includes(x.type)||!navigator.onLine||(x.type==="film"&&!wKey)){pickedSr=null;drawPickSr();return}
+  const me={t:x.t,type:x.type,busy:true,sr:null};pickedSr=me;drawPickSr();
+  try{const r=x.type==="film"?await srMovie({t:x.t,type:"film",rd:x.y,c:x.c}):await srWiki({t:x.t,type:x.type,c:x.c});
+    if(r&&!r.none&&r.n)me.sr={at:Date.now(),...r}}catch(e){}
+  me.busy=false;if(pickedSr!==me)return;
+  if(me.sr&&$("ft").value===me.t&&!$("fse").value.trim()){$("fse").value=me.sr.n;if(me.sr.i&&!$("fsn").value.trim())$("fsn").value=me.sr.i}
+  drawPickSr()}
+$("fsr").addEventListener("click",e=>{if(!e.target.closest("[data-srall]"))return;
+  if(edit){const x=items.get(edit);if(!x||!x.sr||!x.sr.l)return;const id=edit;addSeriesParts(x.type,x.sr.n,x.sr.l,()=>drawSr(id),p=>p[2]);return}
+  const p=pickedSr;if(!p||!p.sr)return;const nk=nameKey(p.t);addSeriesParts(p.type,p.sr.n,p.sr.l,drawPickSr,q=>q[2]||nameKey(q[0])===nk)});
 $("fsr").addEventListener("click",async e=>{const id=edit,x=id&&items.get(id);if(!x||!x.sr)return;
   const o=e.target.closest("[data-sro]");if(o){const to=o.dataset.sro;$("dlg").close();setTimeout(()=>openItem(to),50);return}
   const a=e.target.closest("[data-sra]");if(!a)return;const p=x.sr.l[+a.dataset.sra];if(!p||srFind(p[0],x.type))return;
@@ -446,10 +477,7 @@ function drawZ(){const s=zser;if(!s)return;
     :`${s.ser.src==="tmdb"?"TMDB":"Wikidata"} doesn't list the ${zWord[s.type]}s in this series. Search for a title from it instead.`);
   $("zlist").innerHTML=rows.map(({p,k,id})=>{const ox=id&&items.get(id);return `<li><span class="srn">${esc(p[3]||"·")}</span><span class="srt">${esc(p[0])}${p[1]?` <small>${esc(p[1])}</small>`:""}</span>${ox?`<button class="lnk" type="button" data-zo="${esc(id)}">${esc(TABN[tabOf(ox)])}</button>`:`<button class="btn" type="button" data-za="${k}">+ Up next</button>`}</li>`}).join("");
   $("zall").classList.toggle("hide",left<2);$("zall").textContent="Add all "+left+" to Up next"}
-function zAdd(ks){const s=zser,ids=[];for(const k of ks){const p=s.l[k];if(!p||srFind(p[0],s.type))continue;const id=newId();
-    const y=clean({t:p[0],type:s.type,st:"want",rd:p[1],se:s.t,sn:p[3]||"",up:Date.now()-ids.length,at:Date.now()});items.set(id,y);put(id,y);ids.push(id)}
-  if(!ids.length)return;render();showBackup();queuePosters(ids);drawZ();
-  toast(ids.length===1?"Added “"+items.get(ids[0]).t.slice(0,30)+"” to Up next":"Added "+ids.length+" "+zWord[s.type]+"s to Up next",()=>{for(const id of ids){items.delete(id);dbDel(id).catch(()=>{})}render();drawZ()})}
+function zAdd(ks){const s=zser;addSeriesParts(s.type,s.t,ks.map(k=>s.l[k]),drawZ)}
 $("zlist").addEventListener("click",e=>{const o=e.target.closest("[data-zo]");if(o){const id=o.dataset.zo;$("zdlg").close();setTimeout(()=>openItem(id),50);return}
   const a=e.target.closest("[data-za]");if(a)zAdd([+a.dataset.za])});
 $("zall").onclick=()=>{if(zser&&zser.l)zAdd(zser.l.map((p,k)=>k))};
@@ -913,6 +941,8 @@ async function applyFormPoster(id,x,old){
   const retitled=old&&(old.t!==x.t||old.type!==x.type);
   if(!old&&pickedSm&&pickedSm.t===x.t&&pickedSm.sm&&x.type!=="show")await patchItem(id,{sm:{...pickedSm.sm,at:Date.now()}});
   pickedSm=null;
+  if(!old&&pickedSr&&pickedSr.t===x.t&&pickedSr.type===x.type&&pickedSr.sr){const nk=nameKey(x.t),sr={...pickedSr.sr,l:pickedSr.sr.l.map(q=>[q[0],q[1],q[2]||nameKey(q[0])===nk?1:0,q[3]])};await patchItem(id,{sr})}
+  pickedSr=null;
   if(pickedPoster&&pickedPoster.t===x.t){await patchItem(id,{pi:{u:pickedPoster.u,at:Date.now()}});queuePosters([id],true)}
   else if(!old||retitled&&!(old.pi&&old.pi.own)){if(old){setPoster(id,null);imgDel([id]).catch(()=>{})}await patchItem(id,{pi:null});if(x.type!=="show")queuePosters([id],true)}
   pickedPoster=null;
@@ -1188,10 +1218,10 @@ function pick(i){
   if(x.ser){hideSug();openSeries(x);return}
   $("ft").value=x.t;if(x.type&&[...$("fy").options].some(o=>o.value===x.type)){$("fy").value=x.type;syncSeries()}if(x.c&&!$("fc").value.trim())$("fc").value=x.c;if(x.y&&!$("frd").value.trim())$("frd").value=x.y;
   pickedPoster=x.p&&x.type!=="show"?{t:x.t,u:x.p}:null;drawFormPoster();
-  if(!edit)pickSummary(x);
+  if(!edit){pickSummary(x);pickSeries(x)}
   hideSug();$("ft").blur(); /* a suggestion fills the title, so put the keyboard away */
 }
-$("ft").addEventListener("input",()=>{if(pickedSm&&$("ft").value!==pickedSm.t){pickedSm=null;drawPickSm()}lookup()});
+$("ft").addEventListener("input",()=>{if(pickedSm&&$("ft").value!==pickedSm.t){pickedSm=null;drawPickSm()}if(pickedSr&&$("ft").value!==pickedSr.t){pickedSr=null;drawPickSr()}lookup()});
 $("sug").addEventListener("pointerdown",e=>e.preventDefault());
 $("sug").addEventListener("click",e=>{const li=e.target.closest("li");if(li)pick(+li.dataset.i)});
 $("ft").addEventListener("keydown",e=>{
