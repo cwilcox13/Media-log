@@ -49,8 +49,8 @@
   </div>
   <div class="field"><span>Rating</span><div class="rate" id="rate"><button type="button" id="rminus" aria-label="Lower rating by 0.25">−</button><input type="range" id="rr" min="1" max="10" step="0.25" aria-label="Rating out of 10"><button type="button" id="rplus" aria-label="Raise rating by 0.25">+</button><output id="ro" aria-live="polite"></output><button type="button" id="rclr" class="clr">Clear</button></div></div>
   <div class="row">
-    <label>Creator<input id="fc" maxlength="120" placeholder="Director, author, studio…" autocomplete="off"></label>
-    <label>Finished on<input id="fd" type="date"></label>
+    <label class="gone">Creator<input id="fc" maxlength="120" placeholder="Director, author, studio…" autocomplete="off"></label>
+    <label class="gone">Finished on<input id="fd" type="date"></label>
     <label>Released<input id="frd" inputmode="numeric" maxlength="10" placeholder="Year" autocomplete="off"></label>
   </div>
   <div class="row hide" id="mcrow">
@@ -62,11 +62,11 @@
   </div>
   <datalist id="pflist"></datalist>
   <section id="fsr" class="srbox"></section>
-  <div class="row hide" id="serrow">
+  <div class="row hide gone" id="serrow">
     <label class="wide">Series<input id="fse" maxlength="150" autocomplete="off" placeholder="e.g. The Expanse"></label>
     <label class="num">Number<input id="fsn" maxlength="12" inputmode="decimal" autocomplete="off" placeholder="1"></label>
   </div>
-  <label>Notes<textarea id="fn" rows="3" maxlength="4000"></textarea></label>
+  <label class="gone">Notes<textarea id="fn" rows="3" maxlength="4000"></textarea></label>
   <div class="btns"><button class="btn del" id="fdel" type="button">Delete</button><button class="btn" id="fx" type="button">Cancel</button><button class="btn pri" type="submit">Save</button></div>
 </form></dialog>
 

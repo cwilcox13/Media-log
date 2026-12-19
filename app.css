@@ -260,3 +260,6 @@ input[type=checkbox]{accent-color:var(--acc)}
 
 /* no double-tap zoom (pinch zoom still works) */
 *{touch-action:manipulation}
+
+/* fields filled in only by lookups, never by hand: kept in the form but not shown */
+.gone{display:none!important}
