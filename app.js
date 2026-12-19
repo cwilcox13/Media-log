@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="107";
+const VERSION="108";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -1192,10 +1192,29 @@ function fromWiki(pages){
 async function wiki(q,signal){
   const base="https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&prop=description|pageimages|pageprops&ppprop=wikibase_item&piprop=thumbnail&pithumbsize=300&pilicense=any&redirects=1&";
   const get=async u=>{const r=await fetch(base+u,{signal,credentials:"omit",referrerPolicy:"no-referrer"});if(!r.ok)throw new Error("lookup failed");const j=await r.json();return ((j.query&&j.query.pages)||[]).sort((a,b)=>(a.index||0)-(b.index||0))};
-  let res=fromWiki(await get("generator=prefixsearch&gpslimit=50&gpssearch="+encodeURIComponent(q)));
-  if(res.length<4)res=res.concat(fromWiki(await get("generator=search&gsrlimit=30&gsrsearch="+encodeURIComponent(q))));
+  /* titles that start with what you typed, plus a full-text search (which finds "Dragon Quest I & II HD-2D Remake"
+     from "dragon quest 1 and 2 remake"), also tried with & for "and" and Roman numerals for numbers */
+  const vs=qVariants(q);
+  const all=await Promise.all([get("generator=prefixsearch&gpslimit=50&gpssearch="+encodeURIComponent(q)),
+    ...vs.map(v=>get("generator=search&gsrlimit=20&gsrsearch="+encodeURIComponent(v)).catch(()=>[]))]);
+  const seen=new Set(),res=[];
+  for(const x of all.flatMap(fromWiki)){const k=x.t+"|"+x.type+"|"+(x.ser?1:0);if(seen.has(k))continue;seen.add(k);res.push(x)}
   return res;
 }
+const ROMAN=["","I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII","XIII","XIV","XV","XVI"];
+function qVariants(q){const out=[q];
+  const amp=q.replace(/\s+and\s+/gi," & ");
+  const rom=amp.replace(/\b(1[0-6]|[1-9])\b/g,(m)=>ROMAN[+m]);
+  for(const v of [amp,rom])if(!out.includes(v))out.push(v);
+  return out.slice(0,3)}
+/* games from Wikidata: matches names and other names a game goes by, for games Wikipedia files under a series page */
+async function wdGames(q,signal){
+  const vs=qVariants(q),seen=new Set(),out=[];
+  const rs=await Promise.all(vs.map(v=>fetch("https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&origin=*&type=item&language=en&uselang=en&limit=12&search="+encodeURIComponent(v),{signal,credentials:"omit",referrerPolicy:"no-referrer"}).then(r=>r.ok?r.json():null).catch(()=>null)));
+  for(const j of rs)for(const r of (j&&j.search)||[]){const d=String(r.description||"");
+    if(!/^Q\d{1,12}$/.test(r.id||"")||!/\b(video game|computer game|mobile game)\b/i.test(d)||/\b(series|franchise|character|soundtrack|engine|console)\b/i.test(d)||seen.has(r.id))continue;
+    seen.add(r.id);const t=cut(r.label,200);if(!t)continue;out.push({t,type:"game",y:yearOf(d),m:label("game")+" · "+cut(d,150),p:""})}
+  return out}
 /* authors: typing a writer's name offers them; tapping lists their books */
 async function olAuthors(q,signal){
   const r=await fetch("https://openlibrary.org/search/authors.json?limit=5&fields=key,name,work_count,top_work&q="+encodeURIComponent(q),{signal,credentials:"omit",referrerPolicy:"no-referrer"});
@@ -1257,23 +1276,26 @@ async function anilistSug(q,signal){
     return t?{t,c:by,type:"manga",y,d,du:/^https:\/\/anilist\.co\//.test(m.siteUrl||"")?m.siteUrl:"",m:label("manga")+" · "+kind+(y?" from "+y:"")+(by?" by "+by:""),p:""}:null}).filter(Boolean)}
 /* search every category at once; titles starting with what you typed come first */
 async function search(q,signal){
-  const ql=q.toLowerCase();
-  const [w,a,tc,ol,gb,au]=await Promise.all([wiki(q,signal).catch(()=>null),OFFER.some(o=>o[0]==="manga")?anilistSug(q,signal).catch(()=>null):[],
+  const ql=q.toLowerCase(),qk=qVariants(q).map(nameKey).filter(Boolean);
+  const [w,a,tc,ol,gb,au,wg]=await Promise.all([wiki(q,signal).catch(()=>null),OFFER.some(o=>o[0]==="manga")?anilistSug(q,signal).catch(()=>null):[],
     wKey&&q.length>=3?tmdb("/search/collection?query="+encodeURIComponent(q)).catch(()=>null):null,
     OFFER.some(o=>o[0]==="book")&&q.length>=3?olSug(q,signal).catch(()=>null):null,
     OFFER.some(o=>o[0]==="book")&&q.length>=3?gbSug(q,signal).catch(()=>null):null,
-    OFFER.some(o=>o[0]==="book")&&q.length>=4?olAuthors(q,signal).catch(()=>null):null]);
+    OFFER.some(o=>o[0]==="book")&&q.length>=4?olAuthors(q,signal).catch(()=>null):null,
+    OFFER.some(o=>o[0]==="game")&&q.length>=3?wdGames(q,signal).catch(()=>null):null]);
   const cols=((tc&&tc.results)||[]).filter(c=>c&&c.id&&c.name).slice(0,2).map(c=>({t:String(c.name).replace(/\s+collection$/i,"").slice(0,200),type:"film",ser:{src:"tmdb",id:+c.id},m:"Series · Movies · tap to see them all"}));
-  if(!w&&!a&&!ol&&!gb&&!au)throw new Error("lookup failed");
+  if(!w&&!a&&!ol&&!gb&&!au&&!wg)throw new Error("lookup failed");
   const wl=(w||[]).filter(x=>!(x.ser&&x.type==="film"&&cols.length)).slice(0,10).concat(cols),have=new Set(wl.filter(x=>x.type==="manga").map(x=>nameKey(x.t)));
   const al=(a||[]).filter(x=>!have.has(nameKey(x.t))).slice(0,4);
   const haveB=new Set(wl.filter(x=>x.type==="book"&&!x.ser).map(x=>nameKey(x.t))),seenB=new Set();
+  const haveG=new Set(wl.filter(x=>x.type==="game"&&!x.ser).map(x=>nameKey(x.t)));
+  const gl2=(wg||[]).filter(x=>{const k=nameKey(x.t);if(haveG.has(k))return false;haveG.add(k);return true}).slice(0,5);
   const fresh=x=>{const k=nameKey(x.t);if(haveB.has(k)||seenB.has(k))return false;seenB.add(k);return true};
   const gl=(gb||[]).filter(fresh).slice(0,8),bl=(ol||[]).filter(fresh).slice(0,gl.length?2:4);
-  const all=wl.map((x,i)=>({x,i})).concat(al.map((x,j)=>({x,i:1.5+j*2})),gl.map((x,j)=>({x,i:0.9+j*1.3})),(au||[]).map((x,j)=>({x,i:-1+j})),bl.map((x,j)=>({x,i:2.2+j*2})))   /* AniList manga mixed in near the top */
-    .map(o=>({...o,s:o.x.t.toLowerCase().startsWith(ql)?0:1}));
+  const all=wl.map((x,i)=>({x,i})).concat(al.map((x,j)=>({x,i:1.5+j*2})),gl.map((x,j)=>({x,i:0.9+j*1.3})),(au||[]).map((x,j)=>({x,i:-1+j})),gl2.map((x,j)=>({x,i:1.1+j*1.4})),bl.map((x,j)=>({x,i:2.2+j*2})))   /* AniList manga mixed in near the top */
+    .map(o=>({...o,s:o.x.t.toLowerCase().startsWith(ql)||qk.some(k=>nameKey(o.x.t).startsWith(k))?0:1}));
   all.sort((a,b)=>a.s-b.s||a.i-b.i);
-  return {src:[wl.length&&"Wikipedia",al.length&&"AniList",gl.length&&"Google Books",(bl.length||(au&&au.length))&&"Open Library"].filter(Boolean).join(", ").replace(/, ([^,]*)$/," and $1")||"Wikipedia",list:all.map(a=>a.x)};
+  return {src:[wl.length&&"Wikipedia",al.length&&"AniList",gl.length&&"Google Books",(bl.length||(au&&au.length))&&"Open Library",gl2.length&&"Wikidata"].filter(Boolean).join(", ").replace(/, ([^,]*)$/," and $1")||"Wikipedia",list:all.map(a=>a.x)};
 }
 function hideSug(){$("sug").classList.add("hide");$("sugsrc").classList.add("hide");$("ft").setAttribute("aria-expanded","false");sugList=[];sugIdx=-1}
 function drawSug(online,src){
