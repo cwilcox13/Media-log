@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="106";
+const VERSION="107";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -185,7 +185,8 @@ function render(){$("recs").classList.toggle("hide",ftype!=="show");
   const keep=new Map();for(const im of $("list").querySelectorAll(".tag img"))keep.set(im.getAttribute("src"),im);
   $("list").innerHTML=a.slice(0,shown).map(([id,x])=>{const T=TYPES.find(t=>t[0]===x.type),tv=tvBits(id,x);return `${head(x)}<div class="item" data-id="${esc(id)}" tabindex="0" role="button"><div class="sw">
     ${posterOf(id,x)?`<div class="tag poster" aria-hidden="true"><img src="${esc(posterOf(id,x))}" alt=""></div>`:`<div class="tag" aria-hidden="true">${T[2]}</div>`}<h2>${esc(x.t)}</h2>
-    <div class="meta">${(""+(rel(x)?" · "+esc(rel(x).slice(0,4)):"")+(x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):"")+" · "+ST[x.st]+(x.pf?" · "+esc(x.pf):"")).replace(/^ · /,"")}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""}${tv[0]}</div>
+    <div class="meta">${(""+(rel(x)?" · "+esc(rel(x).slice(0,4)):"")+(x.se?" · "+esc(x.se)+(x.sn?" #"+esc(x.sn):""):"")+" · "+ST[x.st]+(x.pf&&!(x.st==="doing"&&PLAT[x.type])?" · "+esc(x.pf):"")).replace(/^ · /,"")}${x.c?" · "+esc(x.c):""}${x.d&&x.st==="done"?" · "+esc(x.d):""}${tv[0]}</div>
+    ${x.st==="doing"&&PLAT[x.type]?`<div class="pfline">${pfSelect(id,x.type,x.pf||"","pfsel",`data-pfid="${esc(id)}" aria-label="${esc(PLAT[x.type].q)} for ${esc(x.t)}"`)}</div>`:""}
     ${(r=>r?`<div class="side">${r}</div>`:"")((tv[2]||"")+`${x.st==="want"&&!tv[2]?`<button class="nx" type="button" data-start="${esc(id)}" aria-label="Start ${esc(x.t)}">▶ Start</button>`:x.st==="doing"&&x.type!=="show"?`<button class="nx" type="button" data-fin="${esc(id)}" aria-label="Mark ${esc(x.t)} finished">✓ Finished</button>`:""}${x.s?`<button class="nx score" type="button" data-rate="${esc(id)}" aria-label="Rated ${score(x.s)}${outOf(x.type)}. Change rating">${score(x.s)}</button>`:x.st==="done"?`<button class="nx" type="button" data-rate="${esc(id)}">Rate</button>`:""}`)}${tv[1]}${x.n?`<div class="note">${esc(x.n)}</div>`:""}</div><button class="sdel" type="button" data-del="${esc(id)}" tabindex="-1">Delete</button></div>`}).join("")+(a.length>shown?`<button class="btn more" id="more" type="button">Show more · ${a.length-shown} more</button>`:"");
   for(const im of $("list").querySelectorAll(".tag img")){const o=keep.get(im.getAttribute("src"));if(o&&o!==im){keep.delete(im.getAttribute("src"));im.replaceWith(o)}}
   if(moreObs){moreObs.disconnect();if($("more"))moreObs.observe($("more"))}
@@ -232,8 +233,8 @@ $("add").onclick=()=>openForm(null);
 let usingKeys=false;addEventListener("keydown",e=>{if(e.key==="Tab")usingKeys=true},true);addEventListener("pointerdown",()=>{usingKeys=false},true);
 for(const d of document.querySelectorAll("dialog"))d.addEventListener("close",()=>setTimeout(()=>{const a=document.activeElement;if(!usingKeys&&a&&a!==document.body&&a.closest&&a.closest("#list"))a.blur()},0));
 const openItem=id=>{const x=items.get(id);if(x&&x.type==="show")openEps(id);else openForm(id)};
-$("list").onclick=e=>{if(e.target.id==="more"){showMore();return}const nb=e.target.closest("[data-nx]");if(nb){quickMark(nb.dataset.nx);return}const cb=e.target.closest("[data-ch]");if(cb){nextChapter(cb.dataset.ch);return}const fb=e.target.closest("[data-fin]");if(fb){finishItem(fb.dataset.fin);return}const sb=e.target.closest("[data-start]");if(sb){startItem(sb.dataset.start);return}const rb=e.target.closest("[data-rate]");if(rb){openRate(rb.dataset.rate);return}const it=e.target.closest(".item");if(it)openItem(it.dataset.id)};
-$("list").onkeydown=e=>{if(e.target.closest("button"))return;if(e.key==="Enter"||e.key===" "){const it=e.target.closest(".item");if(it){e.preventDefault();openItem(it.dataset.id)}}};
+$("list").onclick=e=>{if(e.target.id==="more"){showMore();return}if(e.target.closest(".pfline"))return;const nb=e.target.closest("[data-nx]");if(nb){quickMark(nb.dataset.nx);return}const cb=e.target.closest("[data-ch]");if(cb){nextChapter(cb.dataset.ch);return}const fb=e.target.closest("[data-fin]");if(fb){finishItem(fb.dataset.fin);return}const sb=e.target.closest("[data-start]");if(sb){startItem(sb.dataset.start);return}const rb=e.target.closest("[data-rate]");if(rb){openRate(rb.dataset.rate);return}const it=e.target.closest(".item");if(it)openItem(it.dataset.id)};
+$("list").onkeydown=e=>{if(e.target.closest("button,select"))return;if(e.key==="Enter"||e.key===" "){const it=e.target.closest(".item");if(it){e.preventDefault();openItem(it.dataset.id)}}};
 
 /* ---- banners: a wide image across the top of an entry's screen, saved on this device like posters.
    Movies and shows: TMDB backdrop (with your key), shows also TVmaze. Manga: AniList. Games: Steam art.
@@ -608,17 +609,24 @@ function platOpts(id,t){const P=PLAT[t];if(!P)return [];const x=id&&items.get(id
   for(const y of items.values())if(y.type===t&&y.pf)add(y.pf);
   if(known)return out.slice(0,14);
   for(const v of P.o)add(v);return out.slice(0,16)}
-let pId=null;
-function askPlatform(id){const x=items.get(id),P=x&&PLAT[x.type];if(!P||$("pdlg").open)return;pId=id;
-  $("pt").textContent="Start “"+x.t.slice(0,60)+"”";$("psub").textContent="What are you "+P.verb+" on?";
+let pId=null,pChange=false;
+function askPlatform(id,change){const x=items.get(id),P=x&&PLAT[x.type];if(!P||$("pdlg").open)return;pId=id;pChange=!!change;
+  $("pt").textContent=(change?"Platform for “":"Start “")+x.t.slice(0,60)+"”";$("pskip").textContent=change?"Cancel":"Skip";$("pgo").textContent=change?"Save":"Start";$("psub").textContent="What are you "+P.verb+" on?";
   const ps=posterOf(id,x);$("pimg").classList.toggle("hide",!ps);if(ps)$("pimg").src=ps;
   $("popts").innerHTML=platOpts(id,x.type).map(v=>`<button type="button" class="chip" data-pf="${esc(v)}">${esc(v)}</button>`).join("");
   $("pother").value="";$("pgo").disabled=true;$("pdlg").showModal()}
-$("popts").onclick=e=>{const b=e.target.closest("[data-pf]");if(!b)return;const id=pId;$("pdlg").close();startItem(id,b.dataset.pf)};
+const pDone=(id,v)=>{$("pdlg").close();if(pChange){if(v)setPlatform(id,v)}else startItem(id,v)};
+async function setPlatform(id,v){const x=items.get(id);if(!x)return;v=String(v||"").trim().slice(0,60);if(v===(x.pf||""))return;await patchItem(id,{pf:v});render()}
+$("popts").onclick=e=>{const b=e.target.closest("[data-pf]");if(!b)return;pDone(pId,b.dataset.pf)};
 $("pother").oninput=()=>{$("pgo").disabled=!$("pother").value.trim()};
 $("pother").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();if($("pother").value.trim())$("pgo").click()}};
-$("pgo").onclick=()=>{const id=pId,v=$("pother").value.trim();if(!v)return;$("pdlg").close();startItem(id,v)};
-$("pskip").onclick=()=>{const id=pId;$("pdlg").close();startItem(id,"")};
+$("pgo").onclick=()=>{const v=$("pother").value.trim();if(!v)return;pDone(pId,v)};
+$("pskip").onclick=()=>pDone(pId,"");
+/* a platform dropdown: what it's likely on first, then Other… for anything else */
+const pfSelect=(id,t,cur,cls,extra)=>{const o=platOpts(id,t);if(cur&&!o.some(v=>v.toLowerCase()===cur.toLowerCase()))o.unshift(cur);
+  return `<select class="${cls}" ${extra}><option value=""${cur?"":" selected"}>${cur?"No platform":(PLAT[t].q+"…")}</option>${o.map(v=>`<option value="${esc(v)}"${v===cur?" selected":""}>${esc(v)}</option>`).join("")}<option value="__other">Other…</option></select>`};
+$("list").addEventListener("change",e=>{const s=e.target.closest(".pfsel");if(!s)return;const id=s.dataset.pfid;
+  if(s.value==="__other"){const x=items.get(id);s.value=x&&x.pf||"";askPlatform(id,true);return}setPlatform(id,s.value)});
 $("pdlg").addEventListener("click",e=>{if(e.target===$("pdlg"))$("pdlg").close()});
 function finishItem(id){const x=items.get(id);if(!x||x.st!=="doing")return;const y=clean({...x,st:"done",d:today(),up:Date.now(),...(x.type==="manga"&&x.ml&&x.ml.ast==="FINISHED"?{mc:{c:x.ml.ch||(x.mc&&x.mc.c)||0,v:x.ml.vo||(x.mc&&x.mc.v)||0}}:{})});
   items.set(id,y);render();put(id,y);
@@ -1067,7 +1075,9 @@ for(const d of ["sdlg","edlg"])$(d).addEventListener("click",e=>{if(e.target===$
 $("eedit").onclick=()=>openForm(eid);
 $("dlg").addEventListener("close",()=>{if($("edlg").open)drawEps()});
 $("edlg").addEventListener("close",()=>{eid=null;eSearch=null;setTimeout(maybeReload,0)});
-$("fx").onclick=()=>$("dlg").close();$("fxx").onclick=()=>$("dlg").close();
+$("fx").onclick=()=>$("dlg").close();
+$("pfrow").addEventListener("change",e=>{if(e.target.id!=="fpfs")return;const v=e.target.value;
+  if(v==="__other"){$("fpf").value="";$("fpf").classList.remove("hide");$("fpf").focus()}else{$("fpf").value=v;$("fpf").classList.add("hide")}});$("fxx").onclick=()=>$("dlg").close();
 /* the X inside a text box empties it */
 document.addEventListener("pointerdown",e=>{if(e.target.closest("[data-clear]"))e.preventDefault()}); /* keep the box focused */
 document.addEventListener("click",e=>{const b=e.target.closest("[data-clear]");if(!b)return;const i=$(b.dataset.clear);if(!i)return;
@@ -1113,7 +1123,7 @@ const swRow=el=>el&&el.closest&&el.closest(".item");
 function swSet(row,x,anim){const c=row.querySelector(".sw");row.classList.toggle("dragging",!anim);c.style.transform=x?`translateX(${x}px)`:"";row.querySelector(".sdel").tabIndex=x?0:-1;document.body.classList.toggle("sw-open",!!x)}
 function swClose(){if(swOpen&&swOpen.isConnected)swSet(swOpen,0,true);swOpen=null;document.body.classList.remove("sw-open");swJustMoved=true;clearTimeout(swClose.t);swClose.t=setTimeout(()=>{swJustMoved=false},400)}
 /* touch: decide on the first movement whether it's a sideways swipe (ours) or a scroll (the page's) */
-function swStart(target,x,y){const row=swRow(target);if(!row||target.closest(".sdel"))return;if(swOpen&&swOpen!==row)swClose();
+function swStart(target,x,y){const row=swRow(target);if(!row||target.closest(".sdel,.pfline"))return;if(swOpen&&swOpen!==row)swClose();
   swGesture={row,x0:x,y0:y,base:swOpen===row?-SW:0,dir:null}}
 function swMove(x,y,ev){const g=swGesture;if(!g)return;const dx=x-g.x0,dy=y-g.y0;
   if(!g.dir){if(Math.abs(dx)<8&&Math.abs(dy)<8)return;g.dir=Math.abs(dx)>Math.abs(dy)*1.2?"x":"y"}
@@ -1156,7 +1166,8 @@ const cache=new Map();let typeSetByHand=false;
 $("fy").addEventListener("change",()=>{typeSetByHand=true;syncSeries();drawRate()});
 function syncSeries(){const ex=SERIES[$("fy").value];$("serrow").classList.toggle("hide",!ex);if(ex)$("fse").placeholder="e.g. "+ex;syncPf()}
 function syncPf(){drawMc();const t=$("fy").value,P=PLAT[t];$("pfrow").classList.toggle("hide",!P);if(!P)return;
-  $("pflab").textContent=P.q;$("fpf").placeholder="e.g. "+P.o[0];
+  $("pflab").textContent=P.q;$("fpf").placeholder="Type a platform";
+  const cur=$("fpf").value.trim();$("fpfs").outerHTML=pfSelect(curId(),t,cur,"","id=\"fpfs\" aria-labelledby=\"pflab\"");$("fpf").classList.add("hide");
   $("pflist").innerHTML=platOpts(curId(),t).map(v=>`<option value="${esc(v)}"></option>`).join("")}
 const curId=()=>edit||null;
 let sugCtl=null,sugTimer=0,sugList=[],sugIdx=-1;

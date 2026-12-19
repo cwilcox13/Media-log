@@ -263,3 +263,9 @@ input[type=checkbox]{accent-color:var(--acc)}
 
 /* fields filled in only by lookups, never by hand: kept in the form but not shown */
 .gone{display:none!important}
+
+/* platform dropdown on In progress rows */
+.pfline{display:flex;align-items:center;gap:8px;margin-top:2px;grid-column:2;min-width:0}
+.pfline .src{flex:none;font-size:13px}
+.pfsel{width:100%;max-width:220px;min-width:0;min-height:34px;padding:4px 30px 4px 12px;border-radius:999px;font-size:14px;background:#111}
+#fpf:not(.hide){margin-top:8px}
