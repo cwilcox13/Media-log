@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="108";
+const VERSION="109";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -457,7 +457,26 @@ async function wdParts(sid,me){
   if(parts.length){const ids=parts.map(c=>wdVal(c).id);const pj=await wd("action=wbgetentities&props=labels|claims&languages=en&ids="+ids.join("|")),pe=(pj&&pj.entities)||{};
     l=parts.map((c,k)=>{const pid=wdVal(c).id,e=pe[pid];return {t:wdl(e),y:wdYear(e&&e.claims),os:wdOrd(c),o:parseFloat(wdOrd(c))||(1000+k),me:pid===me}}).filter(p=>p.t)
       .sort((a,b)=>a.o-b.o||a.y.localeCompare(b.y)).map(p=>[p.t,p.y,p.me?1:0,p.os])}
+  /* many series only show up the other way round: each game or book says which series it's part of */
+  try{const q=await wdSeriesMembers(sid,me);if(q&&q.length>l.length)l=q}catch(e){}
   return {n:wdl(se),l}}
+async function wdSeriesMembers(sid,me){if(!/^Q\d{1,12}$/.test(sid))return null;
+  const sparql=`SELECT ?item ?itemLabel ?ord (MIN(?d) AS ?date) WHERE {
+ { wd:${sid} p:P527 ?st. ?st ps:P527 ?item. OPTIONAL{?st pq:P1545 ?ord} } UNION { ?item p:P179 ?st2. ?st2 ps:P179 wd:${sid}. OPTIONAL{?st2 pq:P1545 ?ord} }
+ OPTIONAL{?item wdt:P577 ?d}
+ FILTER NOT EXISTS{?item wdt:P31 wd:Q209163} FILTER NOT EXISTS{?item wdt:P31 wd:Q1066707} FILTER NOT EXISTS{?item wdt:P31 wd:Q7058673}
+ SERVICE wikibase:label{bd:serviceParam wikibase:language "en".}
+} GROUP BY ?item ?itemLabel ?ord LIMIT 300`;
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),20000);
+  try{const r=await fetch("https://query.wikidata.org/sparql?format=json&query="+encodeURIComponent(sparql),{signal:ctl.signal,headers:{Accept:"application/sparql-results+json"},credentials:"omit",referrerPolicy:"no-referrer"});
+    if(!r.ok)return null;const j=await r.json(),by=new Map();
+    for(const b of (j&&j.results&&j.results.bindings)||[]){const u=b.item&&b.item.value||"",id=(u.match(/(Q\d{1,12})$/)||[])[1],t=cut(b.itemLabel&&b.itemLabel.value,200);
+      if(!id||!t||/^Q\d+$/.test(t))continue;const y=((b.date&&b.date.value)||"").slice(0,4),ord=cut(b.ord&&b.ord.value,12);
+      const cur=by.get(id);if(!cur)by.set(id,{t,y:/^\d{4}$/.test(y)?y:"",ord,me:id===me});else if(!cur.ord&&ord)cur.ord=ord}
+    const ps=[...by.values()];const numbered=ps.filter(p=>parseFloat(p.ord)>0).length>=ps.length*0.8;
+    ps.sort((a,b)=>numbered?(parseFloat(a.ord)||1e4)-(parseFloat(b.ord)||1e4)||a.y.localeCompare(b.y):(a.y||"9999").localeCompare(b.y||"9999")||a.t.localeCompare(b.t));
+    return ps.slice(0,80).map(p=>[p.t,p.y,p.me?1:0,numbered?p.ord:""])}
+  finally{clearTimeout(tm)}}
 /* which kind of series a Wikipedia description is, if any */
 const seriesType=d=>{const D=String(d||"").toLowerCase();if(/television|\btv\b|anime|comic|manga|web series|podcast|radio/.test(D))return null;
   const t=/\b(video game|game) (series|franchise)\b|^series of (\w+ )*(video )?games\b/.test(D)?"game"
@@ -1212,6 +1231,8 @@ async function wdGames(q,signal){
   const vs=qVariants(q),seen=new Set(),out=[];
   const rs=await Promise.all(vs.map(v=>fetch("https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&origin=*&type=item&language=en&uselang=en&limit=12&search="+encodeURIComponent(v),{signal,credentials:"omit",referrerPolicy:"no-referrer"}).then(r=>r.ok?r.json():null).catch(()=>null)));
   for(const j of rs)for(const r of (j&&j.search)||[]){const d=String(r.description||"");
+    if(/^Q\d{1,12}$/.test(r.id||"")&&/\b(video game (series|franchise)|series of (\w+ )*(video )?games|game series)\b/i.test(d)&&!seen.has(r.id)){seen.add(r.id);const t=cut(r.label,200);
+      if(t)out.push({t,type:"game",ser:{src:"wd",q:r.id},m:"Series · Games · tap to see them all"});continue}
     if(!/^Q\d{1,12}$/.test(r.id||"")||!/\b(video game|computer game|mobile game)\b/i.test(d)||/\b(series|franchise|character|soundtrack|engine|console)\b/i.test(d)||seen.has(r.id))continue;
     seen.add(r.id);const t=cut(r.label,200);if(!t)continue;out.push({t,type:"game",y:yearOf(d),m:label("game")+" · "+cut(d,150),p:""})}
   return out}
@@ -1289,7 +1310,8 @@ async function search(q,signal){
   const al=(a||[]).filter(x=>!have.has(nameKey(x.t))).slice(0,4);
   const haveB=new Set(wl.filter(x=>x.type==="book"&&!x.ser).map(x=>nameKey(x.t))),seenB=new Set();
   const haveG=new Set(wl.filter(x=>x.type==="game"&&!x.ser).map(x=>nameKey(x.t)));
-  const gl2=(wg||[]).filter(x=>{const k=nameKey(x.t);if(haveG.has(k))return false;haveG.add(k);return true}).slice(0,5);
+  const haveS=new Set(wl.filter(x=>x.ser).map(x=>nameKey(x.t)));
+  const gl2=(wg||[]).filter(x=>{const k=nameKey(x.t);if(x.ser){if(haveS.has(k))return false;haveS.add(k);return true}if(haveG.has(k))return false;haveG.add(k);return true}).slice(0,6);
   const fresh=x=>{const k=nameKey(x.t);if(haveB.has(k)||seenB.has(k))return false;seenB.add(k);return true};
   const gl=(gb||[]).filter(fresh).slice(0,8),bl=(ol||[]).filter(fresh).slice(0,gl.length?2:4);
   const all=wl.map((x,i)=>({x,i})).concat(al.map((x,j)=>({x,i:1.5+j*2})),gl.map((x,j)=>({x,i:0.9+j*1.3})),(au||[]).map((x,j)=>({x,i:-1+j})),gl2.map((x,j)=>({x,i:1.1+j*1.4})),bl.map((x,j)=>({x,i:2.2+j*2})))   /* AniList manga mixed in near the top */
