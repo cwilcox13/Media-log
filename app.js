@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="96";
+const VERSION="97";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -224,7 +224,7 @@ function openForm(id){$("fmc").dataset.for="-";
   const x=id?items.get(id):clean({type:OFFER.some(o=>o[0]===ftype)?ftype:last?last.type:"film",st:TABS[tab][0],d:tab==="done"?today():""});
   $("dt").textContent=id?x.t:"Add entry";typeSetByHand=false;
   $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fpf").value=x.pf||"";$("fsn").value=x.sn;$("fd").value=x.d;$("frd").value=x.rd||(x.type==="show"&&x.tv&&x.tv.pr?x.tv.pr.slice(0,4):"");$("fn").value=x.n;rating=x.s;rType=x.type;drawRate();
-  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;drawFormPoster();drawBn(id,$("fbn"));if(id)$("dt").tabIndex=-1;else $("dt").removeAttribute("tabindex");$("dt").toggleAttribute("autofocus",!!id);$("dlg").showModal();drawSm(id);if(id){$("dt").focus({preventScroll:true})}if(id){ensureBn(id);ensureSm(id);drawSr(id);ensureSr(id)}else $("fsr").innerHTML="";if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id&&items.get(id).type==="game"){drawGm(id);ensureGm(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
+  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;pickedSm=null;drawFormPoster();drawBn(id,$("fbn"));if(id)$("dt").tabIndex=-1;else $("dt").removeAttribute("tabindex");$("dt").toggleAttribute("autofocus",!!id);$("dlg").showModal();drawSm(id);if(id){$("dt").focus({preventScroll:true})}if(id){ensureBn(id);ensureSm(id);drawSr(id);ensureSr(id)}else $("fsr").innerHTML="";if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id&&items.get(id).type==="game"){drawGm(id);ensureGm(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
 }
 $("add").onclick=()=>openForm(null);
 /* closing a window hands focus back to the row you tapped, which then shows a focus ring: drop it unless you're using a keyboard */
@@ -486,7 +486,7 @@ const cleanSr=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date
 const cleanMc=v=>{if(!v||typeof v!=="object")return null;const n=(x,m)=>Math.min(m,Math.max(0,Math.round((+x||0)*10)/10));const o={c:n(v.c,99999),v:n(v.v,9999)};return o.c||o.v?o:null};
 const cleanSm=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};
   const t=String(v.t||"").replace(/\s+/g," ").trim().slice(0,1500);if(!t)return null;
-  return {...o,t,s:["TMDB","Wikipedia","Open Library"].includes(v.s)?v.s:"",u:/^https:\/\/[^\s"'<>]{3,300}$/.test(v.u||"")?v.u:""}};
+  return {...o,t,s:["TMDB","Wikipedia","Open Library","AniList"].includes(v.s)?v.s:"",u:/^https:\/\/[^\s"'<>]{3,300}$/.test(v.u||"")?v.u:""}};
 const smStale=x=>!x.sm||Date.now()-x.sm.at>(x.sm.none?14:60)*864e5;
 async function wikiIntro(title){
   const u="https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&redirects=1&prop=extracts&exintro=1&explaintext=1&exsentences=5&titles="+encodeURIComponent(title);
@@ -496,14 +496,33 @@ async function wikiIntro(title){
 async function ensureSm(id){
   const x=items.get(id);if(!x||x.type==="show"||!KIND[x.type]||smBusy.has(id)||!smStale(x)||!navigator.onLine)return;
   smBusy.add(id);drawSm(id);
-  try{let sm=null;
+  try{const sm=await findSummary(x);
+    await patchItem(id,{sm:sm?{...sm,at:Date.now()}:{none:1,at:Date.now()}})}
+  catch(e){}
+  finally{smBusy.delete(id);drawSm(id)}}
+/* where a summary comes from: TMDB for movies (with a key), else Wikipedia, else Open Library for books */
+async function findSummary(x){let sm=null;
     if(x.type==="film"&&wKey){const tid=await tmdbId(x);if(tid){const j=await tmdb("/movie/"+tid);if(j&&j.overview)sm={t:j.overview,s:"TMDB",u:"https://www.themoviedb.org/movie/"+tid}}}
     if(!sm){const f=await wikiFind(x);if(f.title)sm=await wikiIntro(f.title)}
     if(!sm&&x.type==="book"&&x.bk&&x.bk.key){const r=await fetch("https://openlibrary.org"+x.bk.key+".json",{credentials:"omit",referrerPolicy:"no-referrer"});
       if(r.ok){const j=await r.json(),d=j&&(typeof j.description==="string"?j.description:j.description&&j.description.value);if(d)sm={t:d.split(/\n\s*\n|-{3,}|\(\[source\]/)[0],s:"Open Library",u:"https://openlibrary.org"+x.bk.key}}}
-    await patchItem(id,{sm:sm?{...sm,at:Date.now()}:{none:1,at:Date.now()}})}
-  catch(e){}
-  finally{smBusy.delete(id);drawSm(id)}}
+    return sm}
+/* summary of a suggestion picked in the Add form, shown before saving and kept with the entry */
+let pickedSm=null; /* {t,busy,sm} */
+function drawPickSm(){const el=$("fsum");if(!$("dlg").open||edit)return;
+  const p=pickedSm;if(!p||(!p.busy&&!p.sm)){el.classList.add("hide");el.innerHTML="";return}
+  el.classList.remove("hide");
+  el.innerHTML=p.busy?'<p class="src">Looking up a summary…</p>':`<p class="sumt" role="button" tabindex="0" title="Show more">${esc(p.sm.t)}</p><p class="src">From ${p.sm.u?`<a class="lnk" href="${esc(p.sm.u)}" target="_blank" rel="noopener noreferrer">${esc(p.sm.s)}</a>`:esc(p.sm.s)}</p>`}
+async function pickSummary(x){
+  const me={t:x.t,busy:true,sm:null};pickedSm=me;
+  if(x.d)me.sm={t:x.d,s:"AniList",u:x.du||""};
+  if(me.sm||!navigator.onLine){me.busy=false;drawPickSm();return}
+  drawPickSm();
+  try{ if(x.w)me.sm=await wikiIntro(x.w);
+    if(!me.sm&&x.type==="film"&&wKey||!me.sm&&x.k){me.sm=await findSummary({t:x.t,type:x.type,c:x.c,rd:x.y,bk:x.k?{key:x.k}:null})}
+    if(!me.sm&&!x.w&&KIND[x.type])me.sm=await findSummary({t:x.t,type:x.type,c:x.c,rd:x.y,bk:null});
+  }catch(e){}
+  me.busy=false;if(pickedSm===me)drawPickSm()}
 function drawSm(id){const el=$("fsum");if(!$("dlg").open||edit!==id)return;
   const x=id&&items.get(id);if(!x||x.type==="show"){el.classList.add("hide");return}
   const sm=x.sm&&!x.sm.none?x.sm:null;
@@ -892,6 +911,8 @@ async function applyFormPoster(id,x,old){
   if(fp&&fp.blob){await imgPut(id,fp.blob).catch(()=>{});setPoster(id,fp.blob);URL.revokeObjectURL(fp.url);await patchItem(id,{pi:{own:1,b:1,off:1,at:Date.now()}});render();return}
   if(fp&&fp.remove){setPoster(id,null);imgDel([id]).catch(()=>{});await patchItem(id,{pi:{none:1,off:1,at:Date.now()}});render();return}
   const retitled=old&&(old.t!==x.t||old.type!==x.type);
+  if(!old&&pickedSm&&pickedSm.t===x.t&&pickedSm.sm&&x.type!=="show")await patchItem(id,{sm:{...pickedSm.sm,at:Date.now()}});
+  pickedSm=null;
   if(pickedPoster&&pickedPoster.t===x.t){await patchItem(id,{pi:{u:pickedPoster.u,at:Date.now()}});queuePosters([id],true)}
   else if(!old||retitled&&!(old.pi&&old.pi.own)){if(old){setPoster(id,null);imgDel([id]).catch(()=>{})}await patchItem(id,{pi:null});if(x.type!=="show")queuePosters([id],true)}
   pickedPoster=null;
@@ -1084,7 +1105,7 @@ function fromWiki(pages){
     if(st&&q){out.push({t:cut(pg.title,200).replace(/\s*\([^)]*\)\s*$/,""),type:st,ser:{src:"wd",q},m:"Series · "+{film:"Movies",book:"Books",game:"Games"}[st]+" · tap to see them all"});continue}
     const type=classify(d);if(!type)continue;
     const by=(d.match(/\bby\s+(.+)$/i)||[])[1]||"";
-    out.push({t:cut(pg.title,200).replace(/\s*\([^)]*\)\s*$/,""),c:cut(by,120),type,y:yearOf(d),m:label(type)+" · "+d,p:pg.thumbnail&&IMGHOST.test(pg.thumbnail.source)?pg.thumbnail.source:""});
+    out.push({t:cut(pg.title,200).replace(/\s*\([^)]*\)\s*$/,""),c:cut(by,120),type,y:yearOf(d),w:String(pg.title||"").slice(0,300),m:label(type)+" · "+d,p:pg.thumbnail&&IMGHOST.test(pg.thumbnail.source)?pg.thumbnail.source:""});
   }
   return out;
 }
@@ -1100,12 +1121,12 @@ async function olSug(q,signal){
   const r=await fetch("https://openlibrary.org/search.json?limit=8&fields=key,title,author_name,first_publish_year,cover_i,edition_count&q="+encodeURIComponent(q),{signal,credentials:"omit",referrerPolicy:"no-referrer"});
   if(!r.ok)throw new Error("lookup failed");const j=await r.json();
   return ((j&&j.docs)||[]).filter(d=>d&&d.title).sort((a,b)=>(b.edition_count||0)-(a.edition_count||0)).map(d=>{const by=cut((d.author_name||[])[0],120),y=+d.first_publish_year>0?String(d.first_publish_year):"";
-    return {t:cut(d.title,200),c:by,type:"book",y,m:label("book")+" · "+(y?y+" ":"")+(by?"by "+by:"book"),p:+d.cover_i>0?"https://covers.openlibrary.org/b/id/"+Math.floor(+d.cover_i)+"-M.jpg":""}})}
+    return {t:cut(d.title,200),c:by,type:"book",y,k:/^\/works\/OL\d+W$/.test(d.key||"")?d.key:"",m:label("book")+" · "+(y?y+" ":"")+(by?"by "+by:"book"),p:+d.cover_i>0?"https://covers.openlibrary.org/b/id/"+Math.floor(+d.cover_i)+"-M.jpg":""}})}
 const olCover=async x=>{try{const r=await fetch("https://openlibrary.org/search.json?limit=3&fields=title,cover_i,first_publish_year&title="+encodeURIComponent(x.t)+(x.c?"&author="+encodeURIComponent(x.c):""),{credentials:"omit",referrerPolicy:"no-referrer"});
   const j=r.ok?await r.json():null,d=((j&&j.docs)||[]).find(d=>+d.cover_i>0&&nameKey(d.title)===nameKey(x.t))||((j&&j.docs)||[]).find(d=>+d.cover_i>0);
   return d?{u:"https://covers.openlibrary.org/b/id/"+Math.floor(+d.cover_i)+"-M.jpg",y:+d.first_publish_year>0?String(d.first_publish_year):""}:null}catch(e){return null}};
 /* manga from AniList: finds series Wikipedia files under an anime or "media franchise" page */
-const SUGQ="query($s:String){Page(perPage:6){media(search:$s,type:MANGA,sort:SEARCH_MATCH,isAdult:false){title{english romaji}format countryOfOrigin startDate{year}staff(perPage:1,sort:RELEVANCE){nodes{name{full}}}}}}";
+const SUGQ="query($s:String){Page(perPage:6){media(search:$s,type:MANGA,sort:SEARCH_MATCH,isAdult:false){title{english romaji}format countryOfOrigin startDate{year}siteUrl description(asHtml:false) staff(perPage:1,sort:RELEVANCE){nodes{name{full}}}}}}";
 async function anilistSug(q,signal){
   const r=await fetch("https://graphql.anilist.co",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({query:SUGQ,variables:{s:q}}),signal,credentials:"omit",referrerPolicy:"no-referrer"});
   if(!r.ok)throw new Error("lookup failed");const j=await r.json();
@@ -1113,7 +1134,8 @@ async function anilistSug(q,signal){
     const t=cut((m.title&&(m.title.english||m.title.romaji))||"",200).trim(),y=m.startDate&&+m.startDate.year>0?String(m.startDate.year):"";
     const by=cut(m.staff&&m.staff.nodes&&m.staff.nodes[0]&&m.staff.nodes[0].name&&m.staff.nodes[0].name.full,120);
     const kind=m.countryOfOrigin==="KR"?"Korean manhwa":m.countryOfOrigin==="CN"||m.countryOfOrigin==="TW"?"Chinese manhua":m.countryOfOrigin==="JP"?"Japanese manga":"Manga";
-    return t?{t,c:by,type:"manga",y,m:label("manga")+" · "+kind+(y?" from "+y:"")+(by?" by "+by:""),p:""}:null}).filter(Boolean)}
+    const d=String(m.description||"").replace(/<br\s*\/?>/gi,"\n").replace(/<[^>]*>/g,"").replace(/\(Source:[^)]*\)/gi,"").replace(/&quot;/g,'"').replace(/&#039;|&apos;/g,"'").replace(/&amp;/g,"&").split(/\n\s*\n/)[0].trim().slice(0,1500);
+    return t?{t,c:by,type:"manga",y,d,du:/^https:\/\/anilist\.co\//.test(m.siteUrl||"")?m.siteUrl:"",m:label("manga")+" · "+kind+(y?" from "+y:"")+(by?" by "+by:""),p:""}:null}).filter(Boolean)}
 /* search every category at once; titles starting with what you typed come first */
 async function search(q,signal){
   const ql=q.toLowerCase();
@@ -1166,9 +1188,10 @@ function pick(i){
   if(x.ser){hideSug();openSeries(x);return}
   $("ft").value=x.t;if(x.type&&[...$("fy").options].some(o=>o.value===x.type)){$("fy").value=x.type;syncSeries()}if(x.c&&!$("fc").value.trim())$("fc").value=x.c;if(x.y&&!$("frd").value.trim())$("frd").value=x.y;
   pickedPoster=x.p&&x.type!=="show"?{t:x.t,u:x.p}:null;drawFormPoster();
+  if(!edit)pickSummary(x);
   hideSug();$("ft").blur(); /* a suggestion fills the title, so put the keyboard away */
 }
-$("ft").addEventListener("input",lookup);
+$("ft").addEventListener("input",()=>{if(pickedSm&&$("ft").value!==pickedSm.t){pickedSm=null;drawPickSm()}lookup()});
 $("sug").addEventListener("pointerdown",e=>e.preventDefault());
 $("sug").addEventListener("click",e=>{const li=e.target.closest("li");if(li)pick(+li.dataset.i)});
 $("ft").addEventListener("keydown",e=>{
