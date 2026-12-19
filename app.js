@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="94";
+const VERSION="95";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -381,13 +381,8 @@ async function srWiki(x){
   const ej=await wd("action=wbgetentities&props=claims&ids="+q),cl=(ej&&ej.entities&&ej.entities[q]&&ej.entities[q].claims)||{};
   const sc=(cl.P179||[]).find(c=>{const v=wdVal(c);return v&&v.id});if(!sc)return {none:1};
   const sid=wdVal(sc).id,num=wdOrd(sc);
-  const sj=await wd("action=wbgetentities&props=labels|claims&languages=en&ids="+sid),se=sj&&sj.entities&&sj.entities[sid];
-  const parts=((se&&se.claims&&se.claims.P527)||[]).filter(c=>{const v=wdVal(c);return v&&v.id}).slice(0,50);
-  let l=[];
-  if(parts.length){const ids=parts.map(c=>wdVal(c).id);const pj=await wd("action=wbgetentities&props=labels|claims&languages=en&ids="+ids.join("|")),pe=(pj&&pj.entities)||{};
-    l=parts.map((c,k)=>{const pid=wdVal(c).id,e=pe[pid];return {t:wdl(e),y:wdYear(e&&e.claims),os:wdOrd(c),o:parseFloat(wdOrd(c))||(1000+k),me:pid===q}}).filter(p=>p.t)
-      .sort((a,b)=>a.o-b.o||a.y.localeCompare(b.y)).map(p=>[p.t,p.y,p.me?1:0,p.os])}
-  return {src:"Wikidata",n:wdl(se),i:num,u:"https://www.wikidata.org/wiki/"+sid,l}}
+  const {n,l}=await wdParts(sid,q);
+  return {src:"Wikidata",n,i:num,u:"https://www.wikidata.org/wiki/"+sid,l}}
 async function ensureSr(id,force){
   const x=items.get(id);if(!x||!SRT.includes(x.type)||srBusy.has(id))return;
   if(!force&&!srStale(x))return;if(!navigator.onLine)return;if(x.type==="film"&&!wKey)return;
@@ -420,6 +415,45 @@ $("fsr").addEventListener("click",async e=>{const id=edit,x=id&&items.get(id);if
   const nid=newId(),y=clean({t:p[0],type:x.type,st:"want",rd:p[1],se:x.sr.n,sn:p[3]||"",up:Date.now(),at:Date.now()});
   items.set(nid,y);render();await put(nid,y);showBackup();queuePosters([nid]);drawSr(id);
   toast("Added “"+p[0].slice(0,30)+"” to Up next",()=>{items.delete(nid);render();dbDel(nid).catch(()=>{});drawSr(id)})});
+
+/* ---- adding a whole series: a series picked from the title suggestions opens its entries ---- */
+async function wdParts(sid,me){
+  const sj=await wd("action=wbgetentities&props=labels|claims&languages=en&ids="+sid),se=sj&&sj.entities&&sj.entities[sid];
+  const parts=((se&&se.claims&&se.claims.P527)||[]).filter(c=>{const v=wdVal(c);return v&&v.id}).slice(0,50);
+  let l=[];
+  if(parts.length){const ids=parts.map(c=>wdVal(c).id);const pj=await wd("action=wbgetentities&props=labels|claims&languages=en&ids="+ids.join("|")),pe=(pj&&pj.entities)||{};
+    l=parts.map((c,k)=>{const pid=wdVal(c).id,e=pe[pid];return {t:wdl(e),y:wdYear(e&&e.claims),os:wdOrd(c),o:parseFloat(wdOrd(c))||(1000+k),me:pid===me}}).filter(p=>p.t)
+      .sort((a,b)=>a.o-b.o||a.y.localeCompare(b.y)).map(p=>[p.t,p.y,p.me?1:0,p.os])}
+  return {n:wdl(se),l}}
+/* which kind of series a Wikipedia description is, if any */
+const seriesType=d=>{const D=String(d||"").toLowerCase();if(/television|\btv\b|anime|comic|manga|web series|podcast|radio/.test(D))return null;
+  const t=/\b(video game|game) (series|franchise)\b|^series of (\w+ )*(video )?games\b/.test(D)?"game"
+    :/\b(film|movie) (series|franchise|trilogy|saga)\b|^series of (\w+ )*films\b/.test(D)?"film"
+    :/\b(series|trilogy|saga|sequence|cycle)\b/.test(D)&&/\b(novels?|books?|novellas?)\b/.test(D)&&!/^\d{4}\b|^novel\b/.test(D)?"book":null;
+  return t&&OFFER.some(o=>o[0]===t)?t:null};
+let zser=null;const zBusy={v:false};
+async function openSeries(s){zser={...s,l:null,err:""};$("dlg").close();$("zt").textContent=s.t;drawZ();$("zdlg").showModal();
+  try{if(s.ser.src==="tmdb"){const c=await tmdb("/collection/"+s.ser.id),parts=((c&&c.parts)||[]).filter(p=>p&&p.title).sort((a,b)=>(a.release_date||"9999").localeCompare(b.release_date||"9999"));
+      zser.l=parts.slice(0,40).map((p,k)=>[p.title,String(p.release_date||"").slice(0,4),0,String(k+1)])}
+    else{const r=await wdParts(s.ser.q,"");zser.l=r.l}}
+  catch(e){zser.err=navigator.onLine?"Couldn't load this series. Try again in a moment.":"You're offline.";zser.l=[]}
+  drawZ()}
+const zWord={film:"movie",book:"book",game:"game"};
+function drawZ(){const s=zser;if(!s)return;
+  if(!s.l){$("znote").textContent="Looking up the "+zWord[s.type]+"s in this series…";$("zlist").innerHTML="";$("zall").classList.add("hide");return}
+  const rows=s.l.map((p,k)=>({p,k,id:srFind(p[0],s.type)})),left=rows.filter(r=>!r.id).length;
+  $("znote").textContent=s.err||(s.l.length?`${s.l.length} ${zWord[s.type]}${s.l.length===1?"":"s"} in order${left<s.l.length?" · "+(s.l.length-left)+" already in your log":""} · from ${s.ser.src==="tmdb"?"TMDB":"Wikidata"}`
+    :`${s.ser.src==="tmdb"?"TMDB":"Wikidata"} doesn't list the ${zWord[s.type]}s in this series. Search for a title from it instead.`);
+  $("zlist").innerHTML=rows.map(({p,k,id})=>{const ox=id&&items.get(id);return `<li><span class="srn">${esc(p[3]||"·")}</span><span class="srt">${esc(p[0])}${p[1]?` <small>${esc(p[1])}</small>`:""}</span>${ox?`<button class="lnk" type="button" data-zo="${esc(id)}">${esc(TABN[tabOf(ox)])}</button>`:`<button class="btn" type="button" data-za="${k}">+ Up next</button>`}</li>`}).join("");
+  $("zall").classList.toggle("hide",left<2);$("zall").textContent="Add all "+left+" to Up next"}
+function zAdd(ks){const s=zser,ids=[];for(const k of ks){const p=s.l[k];if(!p||srFind(p[0],s.type))continue;const id=newId();
+    const y=clean({t:p[0],type:s.type,st:"want",rd:p[1],se:s.t,sn:p[3]||"",up:Date.now()-ids.length,at:Date.now()});items.set(id,y);put(id,y);ids.push(id)}
+  if(!ids.length)return;render();showBackup();queuePosters(ids);drawZ();
+  toast(ids.length===1?"Added “"+items.get(ids[0]).t.slice(0,30)+"” to Up next":"Added "+ids.length+" "+zWord[s.type]+"s to Up next",()=>{for(const id of ids){items.delete(id);dbDel(id).catch(()=>{})}render();drawZ()})}
+$("zlist").addEventListener("click",e=>{const o=e.target.closest("[data-zo]");if(o){const id=o.dataset.zo;$("zdlg").close();setTimeout(()=>openItem(id),50);return}
+  const a=e.target.closest("[data-za]");if(a)zAdd([+a.dataset.za])});
+$("zall").onclick=()=>{if(zser&&zser.l)zAdd(zser.l.map((p,k)=>k))};
+$("zx").onclick=()=>$("zdlg").close();
 
 /* ---- refresh all online data: lookups run again; nothing you entered or chose yourself changes ---- */
 let rfOn=false;
@@ -1044,6 +1078,8 @@ function fromWiki(pages){
   const out=[];
   for(const pg of pages){
     const d=cut(pg.description,200);if(!d)continue;
+    const st=seriesType(d),q=pg.pageprops&&/^Q\d{1,12}$/.test(pg.pageprops.wikibase_item||"")?pg.pageprops.wikibase_item:"";
+    if(st&&q){out.push({t:cut(pg.title,200).replace(/\s*\([^)]*\)\s*$/,""),type:st,ser:{src:"wd",q},m:"Series · "+{film:"Movies",book:"Books",game:"Games"}[st]+" · tap to see them all"});continue}
     const type=classify(d);if(!type)continue;
     const by=(d.match(/\bby\s+(.+)$/i)||[])[1]||"";
     out.push({t:cut(pg.title,200).replace(/\s*\([^)]*\)\s*$/,""),c:cut(by,120),type,y:yearOf(d),m:label(type)+" · "+d,p:pg.thumbnail&&IMGHOST.test(pg.thumbnail.source)?pg.thumbnail.source:""});
@@ -1051,7 +1087,7 @@ function fromWiki(pages){
   return out;
 }
 async function wiki(q,signal){
-  const base="https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&prop=description|pageimages&piprop=thumbnail&pithumbsize=300&pilicense=any&redirects=1&";
+  const base="https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&prop=description|pageimages|pageprops&ppprop=wikibase_item&piprop=thumbnail&pithumbsize=300&pilicense=any&redirects=1&";
   const get=async u=>{const r=await fetch(base+u,{signal,credentials:"omit",referrerPolicy:"no-referrer"});if(!r.ok)throw new Error("lookup failed");const j=await r.json();return ((j.query&&j.query.pages)||[]).sort((a,b)=>(a.index||0)-(b.index||0))};
   let res=fromWiki(await get("generator=prefixsearch&gpslimit=50&gpssearch="+encodeURIComponent(q)));
   if(res.length<4)res=res.concat(fromWiki(await get("generator=search&gsrlimit=30&gsrsearch="+encodeURIComponent(q))));
@@ -1070,9 +1106,11 @@ async function anilistSug(q,signal){
 /* search every category at once; titles starting with what you typed come first */
 async function search(q,signal){
   const ql=q.toLowerCase();
-  const [w,a]=await Promise.all([wiki(q,signal).catch(()=>null),OFFER.some(o=>o[0]==="manga")?anilistSug(q,signal).catch(()=>null):[]]);
+  const [w,a,tc]=await Promise.all([wiki(q,signal).catch(()=>null),OFFER.some(o=>o[0]==="manga")?anilistSug(q,signal).catch(()=>null):[],
+    wKey&&q.length>=3?tmdb("/search/collection?query="+encodeURIComponent(q)).catch(()=>null):null]);
+  const cols=((tc&&tc.results)||[]).filter(c=>c&&c.id&&c.name).slice(0,2).map(c=>({t:String(c.name).replace(/\s+collection$/i,"").slice(0,200),type:"film",ser:{src:"tmdb",id:+c.id},m:"Series · Movies · tap to see them all"}));
   if(!w&&!a)throw new Error("lookup failed");
-  const wl=(w||[]).slice(0,7),have=new Set(wl.filter(x=>x.type==="manga").map(x=>nameKey(x.t)));
+  const wl=(w||[]).filter(x=>!(x.ser&&x.type==="film"&&cols.length)).slice(0,7).concat(cols),have=new Set(wl.filter(x=>x.type==="manga").map(x=>nameKey(x.t)));
   const al=(a||[]).filter(x=>!have.has(nameKey(x.t))).slice(0,3);
   const all=wl.map((x,i)=>({x,i})).concat(al.map((x,j)=>({x,i:1.5+j*2})))   /* AniList manga mixed in near the top */
     .map(o=>({...o,s:o.x.t.toLowerCase().startsWith(ql)?0:1}));
@@ -1084,8 +1122,8 @@ function drawSug(online,src){
   const q=$("ft").value.trim().toLowerCase();
   const mine=q.length<2?[]:[...items.entries()].filter(([id,x])=>id!==edit&&x.t.toLowerCase().includes(q)).slice(0,3).map(([id,x])=>({id,t:x.t,type:x.type,m:"Already in your log · "+TYPES.find(t=>t[0]===x.type)[1]+" · tap to open"}));
   const seen=new Set(mine.map(x=>x.t.toLowerCase()+"|"+x.type));
-  const web=(online||[]).filter(x=>{if(!x.t||seen.has(x.t.toLowerCase()+"|"+x.type))return false;const k=x.t.toLowerCase()+"|"+x.m;if(seen.has(k))return false;seen.add(k);return true}).slice(0,6);
-  const exact=web.find(x=>x.t.toLowerCase()===q);
+  const web=(online||[]).filter(x=>{if(!x.t||(!x.ser&&seen.has(x.t.toLowerCase()+"|"+x.type)))return false;const k=x.t.toLowerCase()+"|"+x.m;if(seen.has(k))return false;seen.add(k);return true}).slice(0,6);
+  const exact=web.find(x=>!x.ser&&x.t.toLowerCase()===q);
   if(exact&&!edit&&!typeSetByHand&&[...$("fy").options].some(o=>o.value===exact.type)){$("fy").value=exact.type;syncSeries()}
   sugList=mine.concat(web);sugIdx=-1;
   if(!sugList.length){hideSug();return}
@@ -1111,6 +1149,7 @@ function lookup(){
 function pick(i){
   const x=sugList[i];if(!x)return;
   if(x.id){$("dlg").close();openForm(x.id);return}
+  if(x.ser){hideSug();openSeries(x);return}
   $("ft").value=x.t;if(x.type&&[...$("fy").options].some(o=>o.value===x.type)){$("fy").value=x.type;syncSeries()}if(x.c&&!$("fc").value.trim())$("fc").value=x.c;if(x.y&&!$("frd").value.trim())$("frd").value=x.y;
   pickedPoster=x.p&&x.type!=="show"?{t:x.t,u:x.p}:null;drawFormPoster();
   hideSug();$("ft").blur(); /* a suggestion fills the title, so put the keyboard away */
