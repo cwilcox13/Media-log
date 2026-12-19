@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="105";
+const VERSION="106";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -88,7 +88,7 @@ const clean=o=>({
   mc:o.type==="manga"?cleanMc(o.mc):null,
   sr:["film","book","game"].includes(o.type)?cleanSr(o.sr):null,
   mr:o.type==="film"?cleanMr(o.mr):null,
-  rl:o.type==="game"||o.type==="book"?cleanRl(o.rl):null,
+  rl:["game","book","manga"].includes(o.type)?cleanRl(o.rl):null,
   tv:cleanTv(o.tv),
   pi:cleanPi(o.pi),
   at:+o.at||Date.now(),
@@ -511,7 +511,7 @@ $("rfall").onclick=async()=>{
 /* ---- summaries: a short "what it's about" for movies, books, games and manga.
    Movies: TMDB overview (with your key). Otherwise the opening of the Wikipedia article; books fall back to Open Library. ---- */
 const smBusy=new Set();
-const cleanRl=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};return isDay(v.d)?{...o,d:v.d}:null};
+const cleanRl=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};return isDay(v.d)?{...o,d:v.d,...(+v.v>0&&+v.v<1e4?{v:Math.floor(+v.v)}:{})}:null};
 const cleanMr=v=>{if(!v||typeof v!=="object"||!/^[A-Z]{2}$/.test(v.c||""))return null;const o={c:v.c,at:+v.at||Date.now()};if(v.none)return {...o,none:1};if(isDay(v.th))o.th=v.th;if(isDay(v.dg))o.dg=v.dg;return o};
 const cleanSr=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};if(v.none)return {...o,none:1};const str=(x,n)=>String(x||"").slice(0,n);
   if(!str(v.n,150).trim()||!/^https:\/\/www\.(themoviedb|wikidata)\.org\//.test(v.u||""))return null;
@@ -725,7 +725,8 @@ async function queueMangaTotals(){for(const [id,x] of [...items].filter(([,x])=>
 /* ---- new releases: a pop-up when a new episode of a show, or a movie, on your lists comes out (checked on this phone, nothing stored elsewhere) ---- */
 let newsOn=true,newsSince={},newsSeen={},newsPending=null,newsLoaded=false;const mrQ=[];let mrBusy=false;
 const dayAdd=(d,n)=>{const t=new Date(d+"T12:00:00");t.setDate(t.getDate()+n);return t.toISOString().slice(0,10)};
-const newsTracked=x=>["show","film","game","book"].includes(x.type)&&(x.st==="want"||x.st==="doing");
+const RLT=["game","book","manga"];
+const newsTracked=x=>["show","film",...RLT].includes(x.type)&&(x.st==="want"||x.st==="doing");
 /* movie release dates for your country, from TMDB: th = in theaters, dg = out to rent or buy */
 const mrStale=x=>{const m=x.mr;if(!m||m.c!==wCC)return true;const age=Date.now()-m.at,last=[m.th,m.dg].filter(Boolean).sort().pop();
   return last&&last<dayAdd(today(),-60)?age>30*864e5:age>(m.none?7:2)*864e5};
@@ -746,7 +747,7 @@ async function runMr(){mrBusy=true;
 /* release days of games (Wikidata) and books (Google Books), for the pop-up */
 const rlQ=[];let rlBusy=false;
 const rlStale=x=>{const r=x.rl;if(!r)return true;const age=Date.now()-r.at;return r.d&&r.d<dayAdd(today(),-60)?age>60*864e5:age>(r.none?7:2)*864e5};
-function queueRl(){for(const [id,x] of items)if((x.type==="game"||x.type==="book")&&newsTracked(x)&&rlStale(x)&&!rlQ.includes(id))rlQ.push(id);if(!rlBusy)runRl()}
+function queueRl(){for(const [id,x] of items)if(RLT.includes(x.type)&&newsTracked(x)&&rlStale(x)&&!rlQ.includes(id))rlQ.push(id);if(!rlBusy)runRl()}
 async function gameDay(x){
   let q=x.gm&&/^Q\d{1,12}$/.test(x.gm.id||"")?x.gm.id:"";
   if(!q){const sr=await wd("action=wbsearchentities&type=item&language=en&uselang=en&limit=8&search="+encodeURIComponent(x.t));
@@ -762,9 +763,19 @@ async function bookDay(x){
   const ds=((j&&j.items)||[]).map(i=>i&&i.volumeInfo).filter(v=>v&&nameKey(v.title)===want&&(!who||(v.authors||[]).some(a=>nameKey(a).includes(who))))
     .map(v=>String(v.publishedDate||"")).filter(isDay).sort();
   return ds[0]||""}
+/* the newest English volume of a manga, from Google Books ("Title, Vol. 12") */
+async function mangaDay(x){
+  const r=await fetch("https://www.googleapis.com/books/v1/volumes?maxResults=30&printType=books&orderBy=newest&fields=items(volumeInfo(title,subtitle,publishedDate))&q="+encodeURIComponent('intitle:"'+x.t+'"')+(gKey?"&key="+encodeURIComponent(gKey):""),{credentials:"omit",referrerPolicy:"no-referrer"});
+  if(!r.ok)throw new Error("http");const j=await r.json(),base=nameKey(x.t),t=today();let best=null;
+  for(const it of (j&&j.items)||[]){const v=it&&it.volumeInfo;if(!v||!isDay(v.publishedDate||"")||v.publishedDate>t)continue;
+    const full=nameKey((v.title||"")+" "+(v.subtitle||""));if(!full.startsWith(base)||GBJUNK.test(v.title+" "+(v.subtitle||"")))continue;
+    const m=full.slice(base.length).match(/^\s*(?:vol(?:ume)?\s*|#\s*)?(\d{1,4})\b/);if(!m)continue;
+    if(!best||v.publishedDate>best.d)best={d:v.publishedDate,v:+m[1]}}
+  return best}
 async function runRl(){rlBusy=true;
-  try{while(rlQ.length&&navigator.onLine){const id=rlQ.shift(),x=items.get(id);if(!x||!(x.type==="game"||x.type==="book"))continue;
-    let rl;try{const d=x.type==="game"?await gameDay(x):await bookDay(x);rl=d?{d,at:Date.now()}:{none:1,at:Date.now()}}catch(e){continue}
+  try{while(rlQ.length&&navigator.onLine){const id=rlQ.shift(),x=items.get(id);if(!x||!RLT.includes(x.type))continue;
+    let rl;try{if(x.type==="manga"){const m=await mangaDay(x);rl=m?{...m,at:Date.now()}:{none:1,at:Date.now()}}
+      else{const d=x.type==="game"?await gameDay(x):await bookDay(x);rl=d?{d,at:Date.now()}:{none:1,at:Date.now()}}}catch(e){continue}
     const cur=items.get(id);if(!cur)continue;const y=clean({...cur,rl});items.set(id,y);await put(id,y).catch(()=>{});await sleep(300)}}
   finally{rlBusy=false;checkNews()}}
 /* what's new: unwatched episodes and movie releases from the last two weeks, since you started tracking the item */
@@ -780,14 +791,14 @@ function findNews(){
     if(x.type==="film"&&x.mr&&!x.mr.none){const ls=[],keys=[];
       for(const [f,txt] of [["th","In theaters"],["dg","Out to rent or buy"]]){const d=x.mr[f];if(d&&d>=since&&d<=t&&!newsSeen["m:"+id+":"+f]){ls.push(`${txt} ${d===t?"today":"since "+nice(d)}`);keys.push("m:"+id+":"+f)}}
       if(ls.length)out.push({id,x,keys,d:[x.mr.th,x.mr.dg].filter(d=>d&&d<=t).sort().pop(),lines:ls})}
-    if((x.type==="game"||x.type==="book")&&x.rl&&x.rl.d){const d=x.rl.d,k="r:"+id+":"+d;
-      if(d>=since&&d<=t&&!newsSeen[k])out.push({id,x,keys:[k],d,lines:[(x.type==="game"?"Out now":"Published")+" · "+(d===t?"today":"since "+nice(d))]})}}
+    if(RLT.includes(x.type)&&x.rl&&x.rl.d){const d=x.rl.d,k="r:"+id+":"+d;
+      if(d>=since&&d<=t&&!newsSeen[k])out.push({id,x,keys:[k],d,lines:[(x.type==="game"?"Out now":x.type==="manga"?"New volume"+(x.rl.v?" "+x.rl.v:"")+" out":"Published")+" · "+(d===t?"today":"since "+nice(d))]})}}
   if(changed)metaSet("newsSince",newsSince).catch(()=>{});
   return out.sort((a,b)=>a.d<b.d?1:-1)}
 function checkNews(){if(!newsOn||!ready||!newsLoaded)return;const n=findNews();if(!n.length)return;newsPending=n;showNews()}
 function showNews(){if(!newsPending||$("ndlg").open)return;if(document.querySelector("dialog[open]"))return;const n=newsPending;
   $("nlist").innerHTML=n.map(({id,x,lines})=>`<button class="nrow" type="button" data-id="${esc(id)}">
-    ${posters.get(id)?`<img class="fp" src="${posters.get(id)}" alt="">`:`<span class="fp tag">${{show:"TV",film:"MOV",game:"GAME",book:"BOOK"}[x.type]||""}</span>`}
+    ${posters.get(id)?`<img class="fp" src="${posters.get(id)}" alt="">`:`<span class="fp tag">${{show:"TV",film:"MOV",game:"GAME",book:"BOOK",manga:"MANGA"}[x.type]||""}</span>`}
     <span class="nb"><b>${esc(x.t)}</b>${lines.map(l=>`<span class="src">${esc(l)}</span>`).join("")}</span></button>`).join("");
   $("ndlg").showModal()}
 async function newsDone(){const n=newsPending;newsPending=null;if(!n)return;const t=today();
