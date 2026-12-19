@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="95";
+const VERSION="96";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -58,7 +58,7 @@ const cleanBn=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date
   if(v.none)return {...o,none:1,...(v.k?{k:1}:{})};
   if(v.r&&!BNHOST.test(v.u||""))return {...o,none:1,r:1};
   return BNHOST.test(v.u||"")?{...o,u:v.u,b:v.b===0?0:1,...(v.r?{r:1}:{})}:null};
-const IMGHOST=/^https:\/\/(upload\.wikimedia\.org|static\.tvmaze\.com)\/[^\s"'<>]{1,500}$/;
+const IMGHOST=/^https:\/\/(upload\.wikimedia\.org|static\.tvmaze\.com|covers\.openlibrary\.org)\/[^\s"'<>]{1,500}$/;
 const cleanPi=v=>{if(!v||typeof v!=="object")return null;const o={at:+v.at||Date.now()};
   if(v.own)return {...o,own:1,b:1,off:1};if(v.none)return {...o,none:1,...(v.off?{off:1}:{})};
   if(!IMGHOST.test(v.u||""))return null;return {...o,u:v.u,...(v.b===1||v.b===0?{b:v.b}:{}),...(v.r?{r:1}:{})}};
@@ -754,7 +754,9 @@ async function fetchPoster(id){
   const again=needP&&x.pi&&x.pi.r;
   let url=needP&&!again&&x.pi&&x.pi.u||"";
   if(needP&&!url&&x.type==="show"&&x.tv&&x.tv.img)url=x.tv.img;
-  if((needP&&!url)||needY){const f=await wikiFind(x);if(needP&&!url)url=f.thumb||"";if(needY){await patchItem(id,f.year?{rd:f.year}:{ry:Date.now()});if(f.year)render()}}
+  if((needP&&!url)||needY){const f=await wikiFind(x);if(needP&&!url)url=f.thumb||"";
+    if(x.type==="book"&&((needP&&!url)||(needY&&!f.year))){const o=await olCover(x);if(o){if(needP&&!url)url=o.u;if(!f.year&&o.y)f.year=o.y}}
+    if(needY){await patchItem(id,f.year?{rd:f.year}:{ry:Date.now()});if(f.year)render()}}
   if(!needP)return;
   if(!url){await patchItem(id,{pi:again?{u:x.pi.u,b:x.pi.b,at:Date.now()}:{none:1,at:Date.now()}});return}
   if(again&&url===x.pi.u&&posterOf(id,x)){await patchItem(id,{pi:{u:url,b:x.pi.b,at:Date.now()}});return}
@@ -875,7 +877,7 @@ function drawFormPoster(){
   const src=formPoster&&formPoster.url?formPoster.url:formPoster&&formPoster.remove?"":x?posterOf(edit,x):"";
   $("fpimg").classList.toggle("hide",!src);if(src)$("fpimg").src=src;else $("fpimg").removeAttribute("src");
   $("fprm").classList.toggle("hide",!src);
-  $("fpnote").textContent=src?"":pickedPoster?"Poster will be added from Wikipedia":x&&x.pi&&x.pi.off?"No poster":x&&x.pi&&x.pi.none?"No poster found":x&&!x.pi&&pQ.includes(edit)?"Looking for a poster…":"A poster is looked up when you save";
+  $("fpnote").textContent=src?"":pickedPoster?"Poster will be added":x&&x.pi&&x.pi.off?"No poster":x&&x.pi&&x.pi.none?"No poster found":x&&!x.pi&&pQ.includes(edit)?"Looking for a poster…":"A poster is looked up when you save";
 }
 async function shrink(file){
   const bmp=await createImageBitmap(file);const w=Math.min(400,bmp.width),h=Math.round(bmp.height*w/bmp.width);
@@ -1093,6 +1095,15 @@ async function wiki(q,signal){
   if(res.length<4)res=res.concat(fromWiki(await get("generator=search&gsrlimit=30&gsrsearch="+encodeURIComponent(q))));
   return res;
 }
+/* books from Open Library: finds the many books Wikipedia has no article for */
+async function olSug(q,signal){
+  const r=await fetch("https://openlibrary.org/search.json?limit=8&fields=key,title,author_name,first_publish_year,cover_i,edition_count&q="+encodeURIComponent(q),{signal,credentials:"omit",referrerPolicy:"no-referrer"});
+  if(!r.ok)throw new Error("lookup failed");const j=await r.json();
+  return ((j&&j.docs)||[]).filter(d=>d&&d.title).sort((a,b)=>(b.edition_count||0)-(a.edition_count||0)).map(d=>{const by=cut((d.author_name||[])[0],120),y=+d.first_publish_year>0?String(d.first_publish_year):"";
+    return {t:cut(d.title,200),c:by,type:"book",y,m:label("book")+" · "+(y?y+" ":"")+(by?"by "+by:"book"),p:+d.cover_i>0?"https://covers.openlibrary.org/b/id/"+Math.floor(+d.cover_i)+"-M.jpg":""}})}
+const olCover=async x=>{try{const r=await fetch("https://openlibrary.org/search.json?limit=3&fields=title,cover_i,first_publish_year&title="+encodeURIComponent(x.t)+(x.c?"&author="+encodeURIComponent(x.c):""),{credentials:"omit",referrerPolicy:"no-referrer"});
+  const j=r.ok?await r.json():null,d=((j&&j.docs)||[]).find(d=>+d.cover_i>0&&nameKey(d.title)===nameKey(x.t))||((j&&j.docs)||[]).find(d=>+d.cover_i>0);
+  return d?{u:"https://covers.openlibrary.org/b/id/"+Math.floor(+d.cover_i)+"-M.jpg",y:+d.first_publish_year>0?String(d.first_publish_year):""}:null}catch(e){return null}};
 /* manga from AniList: finds series Wikipedia files under an anime or "media franchise" page */
 const SUGQ="query($s:String){Page(perPage:6){media(search:$s,type:MANGA,sort:SEARCH_MATCH,isAdult:false){title{english romaji}format countryOfOrigin startDate{year}staff(perPage:1,sort:RELEVANCE){nodes{name{full}}}}}}";
 async function anilistSug(q,signal){
@@ -1106,23 +1117,26 @@ async function anilistSug(q,signal){
 /* search every category at once; titles starting with what you typed come first */
 async function search(q,signal){
   const ql=q.toLowerCase();
-  const [w,a,tc]=await Promise.all([wiki(q,signal).catch(()=>null),OFFER.some(o=>o[0]==="manga")?anilistSug(q,signal).catch(()=>null):[],
-    wKey&&q.length>=3?tmdb("/search/collection?query="+encodeURIComponent(q)).catch(()=>null):null]);
+  const [w,a,tc,ol]=await Promise.all([wiki(q,signal).catch(()=>null),OFFER.some(o=>o[0]==="manga")?anilistSug(q,signal).catch(()=>null):[],
+    wKey&&q.length>=3?tmdb("/search/collection?query="+encodeURIComponent(q)).catch(()=>null):null,
+    OFFER.some(o=>o[0]==="book")&&q.length>=3?olSug(q,signal).catch(()=>null):null]);
   const cols=((tc&&tc.results)||[]).filter(c=>c&&c.id&&c.name).slice(0,2).map(c=>({t:String(c.name).replace(/\s+collection$/i,"").slice(0,200),type:"film",ser:{src:"tmdb",id:+c.id},m:"Series · Movies · tap to see them all"}));
-  if(!w&&!a)throw new Error("lookup failed");
+  if(!w&&!a&&!ol)throw new Error("lookup failed");
   const wl=(w||[]).filter(x=>!(x.ser&&x.type==="film"&&cols.length)).slice(0,7).concat(cols),have=new Set(wl.filter(x=>x.type==="manga").map(x=>nameKey(x.t)));
   const al=(a||[]).filter(x=>!have.has(nameKey(x.t))).slice(0,3);
-  const all=wl.map((x,i)=>({x,i})).concat(al.map((x,j)=>({x,i:1.5+j*2})))   /* AniList manga mixed in near the top */
+  const haveB=new Set(wl.filter(x=>x.type==="book"&&!x.ser).map(x=>nameKey(x.t))),seenB=new Set();
+  const bl=(ol||[]).filter(x=>{const k=nameKey(x.t);if(haveB.has(k)||seenB.has(k))return false;seenB.add(k);return true}).slice(0,4);
+  const all=wl.map((x,i)=>({x,i})).concat(al.map((x,j)=>({x,i:1.5+j*2})),bl.map((x,j)=>({x,i:1.2+j*1.6})))   /* AniList manga mixed in near the top */
     .map(o=>({...o,s:o.x.t.toLowerCase().startsWith(ql)?0:1}));
   all.sort((a,b)=>a.s-b.s||a.i-b.i);
-  return {src:[wl.length&&"Wikipedia",al.length&&"AniList"].filter(Boolean).join(" and ")||"Wikipedia",list:all.map(a=>a.x)};
+  return {src:[wl.length&&"Wikipedia",al.length&&"AniList",bl.length&&"Open Library"].filter(Boolean).join(", ").replace(/, ([^,]*)$/," and $1")||"Wikipedia",list:all.map(a=>a.x)};
 }
 function hideSug(){$("sug").classList.add("hide");$("sugsrc").classList.add("hide");$("ft").setAttribute("aria-expanded","false");sugList=[];sugIdx=-1}
 function drawSug(online,src){
   const q=$("ft").value.trim().toLowerCase();
   const mine=q.length<2?[]:[...items.entries()].filter(([id,x])=>id!==edit&&x.t.toLowerCase().includes(q)).slice(0,3).map(([id,x])=>({id,t:x.t,type:x.type,m:"Already in your log · "+TYPES.find(t=>t[0]===x.type)[1]+" · tap to open"}));
   const seen=new Set(mine.map(x=>x.t.toLowerCase()+"|"+x.type));
-  const web=(online||[]).filter(x=>{if(!x.t||(!x.ser&&seen.has(x.t.toLowerCase()+"|"+x.type)))return false;const k=x.t.toLowerCase()+"|"+x.m;if(seen.has(k))return false;seen.add(k);return true}).slice(0,6);
+  const web=(online||[]).filter(x=>{if(!x.t||(!x.ser&&seen.has(x.t.toLowerCase()+"|"+x.type)))return false;const k=x.t.toLowerCase()+"|"+x.m;if(seen.has(k))return false;seen.add(k);return true}).slice(0,8);
   const exact=web.find(x=>!x.ser&&x.t.toLowerCase()===q);
   if(exact&&!edit&&!typeSetByHand&&[...$("fy").options].some(o=>o.value===exact.type)){$("fy").value=exact.type;syncSeries()}
   sugList=mine.concat(web);sugIdx=-1;
