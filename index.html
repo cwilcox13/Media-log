@@ -21,7 +21,7 @@
   <div class="top"><h1>SuperTrack</h1><div class="hbtns"><button class="gear" id="set" type="button" aria-label="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.6 7.6 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.7 1.7 1l.4 2.6c0 .2.3.4.5.4h4c.2 0 .5-.2.5-.4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg><span>Settings</span></button><button class="fab" id="add" type="button" disabled>+ Add</button></div><div class="stats" id="stats"></div></div>
   <div class="tabs" role="tablist" aria-label="Lists"><button type="button" role="tab" id="tnow" data-tab="now" aria-controls="list">Up next <b id="cnow"></b></button><button type="button" role="tab" id="tdoing" data-tab="doing" aria-controls="list">In progress <b id="cdoing"></b></button><button type="button" role="tab" id="tdone" data-tab="done" aria-controls="list">Finished <b id="cdone"></b></button></div>
   <div class="tools">
-    <input id="q" type="search" placeholder="Search titles and notes" autocomplete="off" aria-label="Search">
+    <div class="clr"><input id="q" type="search" placeholder="Search titles and notes" autocomplete="off" aria-label="Search"><button class="xclr" type="button" data-clear="q" aria-label="Clear search"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg></button></div>
     <div class="chips" id="types" role="group" aria-label="Filter by type"></div>
     <div class="row">
       <select id="fs" aria-label="Status"></select>
@@ -37,10 +37,11 @@
 
 
 <dialog id="dlg"><form id="f" method="dialog">
+  <div class="xbar"><button class="xbtn" id="fxx" type="button" aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg></button></div>
   <div class="banner hide" id="fbn"></div>
   <h2 id="dt">Add entry</h2>
   <div id="fsum" class="hide"></div>
-  <div class="field"><label for="ft">Title</label><span class="src">Start typing: movies, TV, books, manga and games are suggested</span><input id="ft" required maxlength="200" autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sug"><ul id="sug" role="listbox" class="hide" aria-label="Suggestions"></ul><p id="sugsrc" class="src hide"></p></div>
+  <div class="field"><label for="ft">Title</label><span class="src">Start typing: movies, TV, books, manga and games are suggested</span><div class="clr"><input id="ft" required maxlength="200" placeholder=" " autocomplete="off" autocapitalize="words" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sug"><button class="xclr" type="button" data-clear="ft" aria-label="Clear title"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg></button></div><ul id="sug" role="listbox" class="hide" aria-label="Suggestions"></ul><p id="sugsrc" class="src hide"></p></div>
   <div class="prow"><img id="fpimg" class="fp hide" alt="Poster"><div class="grid"><span class="src" id="fpnote"></span><div class="btns"><label class="btn">Choose image<input type="file" id="fpfile" accept="image/*" class="hide"></label><button class="btn hide" id="fprm" type="button">Remove</button></div></div></div><div id="ftm" class="wp"></div>
   <div class="row">
     <label>Type<select id="fy"></select><span class="src">Set for you when you pick a suggestion</span></label>

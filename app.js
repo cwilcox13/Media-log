@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="99";
+const VERSION="100";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -224,7 +224,7 @@ function openForm(id){$("fmc").dataset.for="-";
   const x=id?items.get(id):clean({type:OFFER.some(o=>o[0]===ftype)?ftype:last?last.type:"film",st:TABS[tab][0],d:tab==="done"?today():""});
   $("dt").textContent=id?x.t:"Add entry";typeSetByHand=false;
   $("ft").value=x.t;$("fy").innerHTML=typeOpts(x.type);$("fy").value=x.type;$("fst").value=x.st;$("fc").value=x.c;$("fse").value=x.se;$("fpf").value=x.pf||"";$("fsn").value=x.sn;$("fd").value=x.d;$("frd").value=x.rd||(x.type==="show"&&x.tv&&x.tv.pr?x.tv.pr.slice(0,4):"");$("fn").value=x.n;rating=x.s;rType=x.type;drawRate();
-  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;pickedSm=null;pickedSr=null;drawFormPoster();drawBn(id,$("fbn"));if(id)$("dt").tabIndex=-1;else $("dt").removeAttribute("tabindex");$("dt").toggleAttribute("autofocus",!!id);$("dlg").showModal();drawSm(id);if(id){$("dt").focus({preventScroll:true})}if(id){ensureBn(id);ensureSm(id);drawSr(id);ensureSr(id)}else $("fsr").innerHTML="";if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id&&items.get(id).type==="game"){drawGm(id);ensureGm(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
+  $("fdel").classList.toggle("hide",!id);syncSeries();formPoster=null;pickedPoster=null;pickedSm=null;pickedSr=null;drawFormPoster();drawBn(id,$("fbn"));if(id)$("dt").tabIndex=-1;else $("dt").removeAttribute("tabindex");$("dt").toggleAttribute("autofocus",!!id);$("ft").toggleAttribute("autofocus",!id);$("dlg").showModal();drawSm(id);if(id){$("dt").focus({preventScroll:true})}if(id){ensureBn(id);ensureSm(id);drawSr(id);ensureSr(id)}else $("fsr").innerHTML="";if(id&&items.get(id).type==="manga"){drawMl(id);ensureMl(id)}else if(id&&items.get(id).type==="book"){drawBk(id);ensureBk(id)}else if(id&&items.get(id).type==="game"){drawGm(id);ensureGm(id)}else if(id){drawTm(id,$("ftm"));ensureWp(id)}else $("ftm").innerHTML="";
 }
 $("add").onclick=()=>openForm(null);
 /* closing a window hands focus back to the row you tapped, which then shows a focus ring: drop it unless you're using a keyboard */
@@ -1032,7 +1032,11 @@ for(const d of ["sdlg","edlg"])$(d).addEventListener("click",e=>{if(e.target===$
 $("eedit").onclick=()=>openForm(eid);
 $("dlg").addEventListener("close",()=>{if($("edlg").open)drawEps()});
 $("edlg").addEventListener("close",()=>{eid=null;eSearch=null;setTimeout(maybeReload,0)});
-$("fx").onclick=()=>$("dlg").close();
+$("fx").onclick=()=>$("dlg").close();$("fxx").onclick=()=>$("dlg").close();
+/* the X inside a text box empties it */
+document.addEventListener("pointerdown",e=>{if(e.target.closest("[data-clear]"))e.preventDefault()}); /* keep the box focused */
+document.addEventListener("click",e=>{const b=e.target.closest("[data-clear]");if(!b)return;const i=$(b.dataset.clear);if(!i)return;
+  i.value="";i.dispatchEvent(new Event("input",{bubbles:true}));i.focus()});
 $("fst").onchange=()=>{const done=$("fst").value==="done";if(done&&!$("fd").value)$("fd").value=today();if(!done&&$("fd").value===today())$("fd").value=""};
 
 window.addEventListener("error",e=>toast("Error: "+(e.message||"unknown")));

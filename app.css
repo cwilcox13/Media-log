@@ -245,3 +245,15 @@ h1{letter-spacing:0;font-weight:700}
 details>summary{font-family:Oswald,Inter,sans-serif;font-weight:500;letter-spacing:.01em}details>summary small{font-family:Inter,sans-serif;letter-spacing:0}
 input[type=checkbox]{accent-color:var(--acc)}
 .mcin{display:flex;gap:6px;align-items:center}.mcin input{flex:1;min-width:0;text-align:center}.mcin .btn{min-width:44px;padding:0;flex:none}
+
+/* close button on the Add/Edit window: stays in the top right corner while the window scrolls */
+.xbar{position:sticky;top:20px;height:0;z-index:5;display:flex;justify-content:flex-end;margin-bottom:-12px}
+.xbtn{width:40px;height:40px;margin:-10px -8px 0 0;border-radius:50%;border:1px solid #3a3a44;background:#000c;color:#fff;display:grid;place-items:center;padding:0;cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#dt{padding-right:44px}
+/* X inside a text box that empties it; hidden while the box is empty */
+.clr{position:relative}
+.clr input{padding-right:44px}
+.clr input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;display:none}
+.xclr{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:36px;height:36px;border:0;border-radius:50%;background:transparent;color:var(--mut);display:grid;place-items:center;padding:0;cursor:pointer}
+.xclr:active{background:#ffffff14}
+.clr input:placeholder-shown+.xclr{display:none}
