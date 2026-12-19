@@ -48,7 +48,7 @@ footer .btns{margin-top:8px}
 .field{display:grid;gap:4px;font-size:14px;font-weight:600}
 .fab:disabled{opacity:.5}
 .warn{font-weight:600}
-#sug{list-style:none;margin:2px 0 0;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;font-weight:400}
+#sug{list-style:none;margin:2px 0 0;padding:0;border:1px solid var(--line);border-radius:10px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;max-height:calc(var(--vvh,100dvh) * .5);font-weight:400}
 #sug li{min-height:48px;padding:8px 12px;border-top:1px solid var(--line);cursor:pointer;display:grid;gap:1px}
 #sug li:first-child{border-top:0}
 #sug li[aria-selected=true],#sug li:hover{background:#2c2c34}

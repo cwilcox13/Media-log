@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="100";
+const VERSION="101";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -397,9 +397,9 @@ async function ensureSr(id,force){
   catch(e){}
   finally{srBusy.delete(id);drawSr(id)}}
 /* add every entry of a series that isn't in your log yet, in series order, to Up next; one Undo removes them all */
-function addSeriesParts(type,name,parts,redraw,skip){const ids=[];
+function addSeriesParts(type,name,parts,redraw,skip,extra){const ids=[];
   for(const p of parts){if(!p||!p[0]||(skip&&skip(p))||srFind(p[0],type))continue;const id=newId();
-    const y=clean({t:p[0],type,st:"want",rd:p[1],se:name,sn:p[3]||"",up:Date.now()-ids.length,at:Date.now()});items.set(id,y);put(id,y);ids.push(id)}
+    const y=clean({t:p[0],type,st:"want",rd:p[1],se:name||"",sn:name?p[3]||"":"",...(extra||{}),up:Date.now()-ids.length,at:Date.now()});items.set(id,y);put(id,y);ids.push(id)}
   if(!ids.length)return 0;render();showBackup();queuePosters(ids);redraw();
   const w={film:"movie",book:"book",game:"game"}[type];
   toast(ids.length===1?"Added “"+items.get(ids[0]).t.slice(0,30)+"” to Up next":"Added "+ids.length+" "+w+"s to Up next",()=>{for(const id of ids){items.delete(id);dbDel(id).catch(()=>{})}render();redraw()});
@@ -466,18 +466,21 @@ let zser=null;const zBusy={v:false};
 async function openSeries(s){zser={...s,l:null,err:""};$("dlg").close();$("zt").textContent=s.t;drawZ();$("zdlg").showModal();
   try{if(s.ser.src==="tmdb"){const c=await tmdb("/collection/"+s.ser.id),parts=((c&&c.parts)||[]).filter(p=>p&&p.title).sort((a,b)=>(a.release_date||"9999").localeCompare(b.release_date||"9999"));
       zser.l=parts.slice(0,40).map((p,k)=>[p.title,String(p.release_date||"").slice(0,4),0,String(k+1)])}
+    else if(s.ser.src==="author")zser.l=await authorBooks(s.t,s.ser.k);
     else{const r=await wdParts(s.ser.q,"");zser.l=r.l}}
   catch(e){zser.err=navigator.onLine?"Couldn't load this series. Try again in a moment.":"You're offline.";zser.l=[]}
   drawZ()}
 const zWord={film:"movie",book:"book",game:"game"};
 function drawZ(){const s=zser;if(!s)return;
-  if(!s.l){$("znote").textContent="Looking up the "+zWord[s.type]+"s in this series…";$("zlist").innerHTML="";$("zall").classList.add("hide");return}
+  const au=s.ser.src==="author";
+  if(!s.l){$("znote").textContent=au?"Looking up books by "+s.t+"…":"Looking up the "+zWord[s.type]+"s in this series…";$("zlist").innerHTML="";$("zall").classList.add("hide");return}
   const rows=s.l.map((p,k)=>({p,k,id:srFind(p[0],s.type)})),left=rows.filter(r=>!r.id).length;
-  $("znote").textContent=s.err||(s.l.length?`${s.l.length} ${zWord[s.type]}${s.l.length===1?"":"s"} in order${left<s.l.length?" · "+(s.l.length-left)+" already in your log":""} · from ${s.ser.src==="tmdb"?"TMDB":"Wikidata"}`
+  $("znote").textContent=s.err||(au?(s.l.length?`${s.l.length} book${s.l.length===1?"":"s"}, oldest first${left<s.l.length?" · "+(s.l.length-left)+" already in your log":""} · from Open Library and Google Books`:"Couldn't find books by this author.")
+    :s.l.length?`${s.l.length} ${zWord[s.type]}${s.l.length===1?"":"s"} in order${left<s.l.length?" · "+(s.l.length-left)+" already in your log":""} · from ${s.ser.src==="tmdb"?"TMDB":"Wikidata"}`
     :`${s.ser.src==="tmdb"?"TMDB":"Wikidata"} doesn't list the ${zWord[s.type]}s in this series. Search for a title from it instead.`);
   $("zlist").innerHTML=rows.map(({p,k,id})=>{const ox=id&&items.get(id);return `<li><span class="srn">${esc(p[3]||"·")}</span><span class="srt">${esc(p[0])}${p[1]?` <small>${esc(p[1])}</small>`:""}</span>${ox?`<button class="lnk" type="button" data-zo="${esc(id)}">${esc(TABN[tabOf(ox)])}</button>`:`<button class="btn" type="button" data-za="${k}">+ Up next</button>`}</li>`}).join("");
   $("zall").classList.toggle("hide",left<2);$("zall").textContent="Add all "+left+" to Up next"}
-function zAdd(ks){const s=zser;addSeriesParts(s.type,s.t,ks.map(k=>s.l[k]),drawZ)}
+function zAdd(ks){const s=zser,au=s.ser.src==="author";addSeriesParts(s.type,au?"":s.t,ks.map(k=>s.l[k]),drawZ,null,au?{c:s.t}:null)}
 $("zlist").addEventListener("click",e=>{const o=e.target.closest("[data-zo]");if(o){const id=o.dataset.zo;$("zdlg").close();setTimeout(()=>openItem(id),50);return}
   const a=e.target.closest("[data-za]");if(a)zAdd([+a.dataset.za])});
 $("zall").onclick=()=>{if(zser&&zser.l)zAdd(zser.l.map((p,k)=>k))};
@@ -1150,6 +1153,25 @@ async function wiki(q,signal){
   if(res.length<4)res=res.concat(fromWiki(await get("generator=search&gsrlimit=30&gsrsearch="+encodeURIComponent(q))));
   return res;
 }
+/* authors: typing a writer's name offers them; tapping lists their books */
+async function olAuthors(q,signal){
+  const r=await fetch("https://openlibrary.org/search/authors.json?limit=5&fields=key,name,work_count,top_work&q="+encodeURIComponent(q),{signal,credentials:"omit",referrerPolicy:"no-referrer"});
+  if(!r.ok)throw new Error("lookup failed");const j=await r.json(),want=nameKey(q),seen=new Set();
+  return ((j&&j.docs)||[]).filter(d=>d&&d.name&&/^OL\d+A$/.test(d.key||"")&&+d.work_count>0)
+    .filter(d=>{const n=nameKey(d.name);if(!(n===want||n.startsWith(want)||n.split(" ").pop()===want.split(" ").pop()&&want.includes(" ")))return false;if(seen.has(n))return false;seen.add(n);return true})
+    .sort((a,b)=>b.work_count-a.work_count).slice(0,2)
+    .map(d=>({t:cut(d.name,120),type:"book",ser:{src:"author",k:d.key},m:"Author"+(d.top_work?" of "+cut(d.top_work,80):"")+" · tap to see their books"}))}
+async function authorBooks(name,key){
+  const ok=t=>t&&!GBJUNK.test(t)&&!/\b(collection|omnibus|complete works|boxed?)\b/i.test(t);
+  const [ol,gb]=await Promise.all([
+    fetch("https://openlibrary.org/search.json?limit=100&sort=editions&fields=title,first_publish_year,edition_count&author_key="+encodeURIComponent(key),{credentials:"omit",referrerPolicy:"no-referrer"}).then(r=>r.ok?r.json():null).catch(()=>null),
+    fetch("https://www.googleapis.com/books/v1/volumes?maxResults=40&printType=books&orderBy=relevance&fields=items(volumeInfo(title,authors,publishedDate))&q="+encodeURIComponent('inauthor:"'+name+'"')+(gKey?"&key="+encodeURIComponent(gKey):""),{credentials:"omit",referrerPolicy:"no-referrer"}).then(r=>r.ok?r.json():null).catch(()=>null)]);
+  if(!ol&&!gb)throw new Error("lookup failed");
+  const seen=new Map(),who=nameKey(name);
+  for(const d of (ol&&ol.docs)||[]){const t=cut(d&&d.title,200).trim();if(!ok(t))continue;const k=nameKey(t);if(!seen.has(k))seen.set(k,[t,+d.first_publish_year>0?String(d.first_publish_year):"",0,""])}
+  for(const it of (gb&&gb.items)||[]){const v=it&&it.volumeInfo;if(!v)continue;const t=cut(v.title,200).trim();if(!ok(t)||!(v.authors||[]).some(a=>nameKey(a)===who))continue;
+    const k=nameKey(t),y=(String(v.publishedDate||"").match(/^\d{4}/)||[""])[0];if(!seen.has(k))seen.set(k,[t,y,0,""]);else if(y&&!seen.get(k)[1])seen.get(k)[1]=y}
+  return [...seen.values()].sort((a,b)=>(a[1]||"9999").localeCompare(b[1]||"9999")||a[0].localeCompare(b[0])).slice(0,80)}
 /* books from Open Library: finds the many books Wikipedia has no article for */
 async function olSug(q,signal){
   const r=await fetch("https://openlibrary.org/search.json?limit=8&fields=key,title,author_name,first_publish_year,cover_i,edition_count&q="+encodeURIComponent(q),{signal,credentials:"omit",referrerPolicy:"no-referrer"});
@@ -1193,28 +1215,29 @@ async function anilistSug(q,signal){
 /* search every category at once; titles starting with what you typed come first */
 async function search(q,signal){
   const ql=q.toLowerCase();
-  const [w,a,tc,ol,gb]=await Promise.all([wiki(q,signal).catch(()=>null),OFFER.some(o=>o[0]==="manga")?anilistSug(q,signal).catch(()=>null):[],
+  const [w,a,tc,ol,gb,au]=await Promise.all([wiki(q,signal).catch(()=>null),OFFER.some(o=>o[0]==="manga")?anilistSug(q,signal).catch(()=>null):[],
     wKey&&q.length>=3?tmdb("/search/collection?query="+encodeURIComponent(q)).catch(()=>null):null,
     OFFER.some(o=>o[0]==="book")&&q.length>=3?olSug(q,signal).catch(()=>null):null,
-    OFFER.some(o=>o[0]==="book")&&q.length>=3?gbSug(q,signal).catch(()=>null):null]);
+    OFFER.some(o=>o[0]==="book")&&q.length>=3?gbSug(q,signal).catch(()=>null):null,
+    OFFER.some(o=>o[0]==="book")&&q.length>=4?olAuthors(q,signal).catch(()=>null):null]);
   const cols=((tc&&tc.results)||[]).filter(c=>c&&c.id&&c.name).slice(0,2).map(c=>({t:String(c.name).replace(/\s+collection$/i,"").slice(0,200),type:"film",ser:{src:"tmdb",id:+c.id},m:"Series · Movies · tap to see them all"}));
-  if(!w&&!a&&!ol&&!gb)throw new Error("lookup failed");
-  const wl=(w||[]).filter(x=>!(x.ser&&x.type==="film"&&cols.length)).slice(0,7).concat(cols),have=new Set(wl.filter(x=>x.type==="manga").map(x=>nameKey(x.t)));
-  const al=(a||[]).filter(x=>!have.has(nameKey(x.t))).slice(0,3);
+  if(!w&&!a&&!ol&&!gb&&!au)throw new Error("lookup failed");
+  const wl=(w||[]).filter(x=>!(x.ser&&x.type==="film"&&cols.length)).slice(0,10).concat(cols),have=new Set(wl.filter(x=>x.type==="manga").map(x=>nameKey(x.t)));
+  const al=(a||[]).filter(x=>!have.has(nameKey(x.t))).slice(0,4);
   const haveB=new Set(wl.filter(x=>x.type==="book"&&!x.ser).map(x=>nameKey(x.t))),seenB=new Set();
   const fresh=x=>{const k=nameKey(x.t);if(haveB.has(k)||seenB.has(k))return false;seenB.add(k);return true};
-  const gl=(gb||[]).filter(fresh).slice(0,5),bl=(ol||[]).filter(fresh).slice(0,gl.length?2:4);
-  const all=wl.map((x,i)=>({x,i})).concat(al.map((x,j)=>({x,i:1.5+j*2})),gl.map((x,j)=>({x,i:0.9+j*1.3})),bl.map((x,j)=>({x,i:2.2+j*2})))   /* AniList manga mixed in near the top */
+  const gl=(gb||[]).filter(fresh).slice(0,8),bl=(ol||[]).filter(fresh).slice(0,gl.length?2:4);
+  const all=wl.map((x,i)=>({x,i})).concat(al.map((x,j)=>({x,i:1.5+j*2})),gl.map((x,j)=>({x,i:0.9+j*1.3})),(au||[]).map((x,j)=>({x,i:-1+j})),bl.map((x,j)=>({x,i:2.2+j*2})))   /* AniList manga mixed in near the top */
     .map(o=>({...o,s:o.x.t.toLowerCase().startsWith(ql)?0:1}));
   all.sort((a,b)=>a.s-b.s||a.i-b.i);
-  return {src:[wl.length&&"Wikipedia",al.length&&"AniList",gl.length&&"Google Books",bl.length&&"Open Library"].filter(Boolean).join(", ").replace(/, ([^,]*)$/," and $1")||"Wikipedia",list:all.map(a=>a.x)};
+  return {src:[wl.length&&"Wikipedia",al.length&&"AniList",gl.length&&"Google Books",(bl.length||(au&&au.length))&&"Open Library"].filter(Boolean).join(", ").replace(/, ([^,]*)$/," and $1")||"Wikipedia",list:all.map(a=>a.x)};
 }
 function hideSug(){$("sug").classList.add("hide");$("sugsrc").classList.add("hide");$("ft").setAttribute("aria-expanded","false");sugList=[];sugIdx=-1}
 function drawSug(online,src){
   const q=$("ft").value.trim().toLowerCase();
   const mine=q.length<2?[]:[...items.entries()].filter(([id,x])=>id!==edit&&x.t.toLowerCase().includes(q)).slice(0,3).map(([id,x])=>({id,t:x.t,type:x.type,m:"Already in your log · "+TYPES.find(t=>t[0]===x.type)[1]+" · tap to open"}));
   const seen=new Set(mine.map(x=>x.t.toLowerCase()+"|"+x.type));
-  const web=(online||[]).filter(x=>{if(!x.t||(!x.ser&&seen.has(x.t.toLowerCase()+"|"+x.type)))return false;const k=x.t.toLowerCase()+"|"+x.m;if(seen.has(k))return false;seen.add(k);return true}).slice(0,10);
+  const web=(online||[]).filter(x=>{if(!x.t||(!x.ser&&seen.has(x.t.toLowerCase()+"|"+x.type)))return false;const k=x.t.toLowerCase()+"|"+x.m;if(seen.has(k))return false;seen.add(k);return true}).slice(0,20);
   const exact=web.find(x=>!x.ser&&x.t.toLowerCase()===q);
   if(exact&&!edit&&!typeSetByHand&&[...$("fy").options].some(o=>o.value===exact.type)){$("fy").value=exact.type;syncSeries()}
   sugList=mine.concat(web);sugIdx=-1;
@@ -1248,6 +1271,7 @@ function pick(i){
   if(!edit){pickSummary(x);pickSeries(x)}
   hideSug();$("ft").blur(); /* a suggestion fills the title, so put the keyboard away */
 }
+if(window.visualViewport){const vv=()=>document.documentElement.style.setProperty("--vvh",Math.round(visualViewport.height)+"px");visualViewport.addEventListener("resize",vv);vv()}
 $("ft").addEventListener("input",()=>{if(pickedSm&&$("ft").value!==pickedSm.t){pickedSm=null;drawPickSm()}if(pickedSr&&$("ft").value!==pickedSr.t){pickedSr=null;drawPickSr()}lookup()});
 $("sug").addEventListener("pointerdown",e=>e.preventDefault());
 $("sug").addEventListener("click",e=>{const li=e.target.closest("li");if(li)pick(+li.dataset.i)});
