@@ -1,6 +1,6 @@
 "use strict";
 {
-const VERSION="101";
+const VERSION="102";
 const TYPES=[["show","TV show","TV"],["film","Movie","MOV"],["book","Book","BK"],["game","Game","GM"],["manga","Manga","MG"],["pod","Podcast","POD",1],["other","Other","…",1],["music","Album","ALB",1]];
 /* entries with a retired type (4th field) still show, but the type is no longer offered */
 const OFFER=TYPES.filter(t=>!t[3]);
@@ -929,13 +929,6 @@ function drawFormPoster(){
   $("fprm").classList.toggle("hide",!src);
   $("fpnote").textContent=src?"":pickedPoster?"Poster will be added":x&&x.pi&&x.pi.off?"No poster":x&&x.pi&&x.pi.none?"No poster found":x&&!x.pi&&pQ.includes(edit)?"Looking for a poster…":"A poster is looked up when you save";
 }
-async function shrink(file){
-  const bmp=await createImageBitmap(file);const w=Math.min(400,bmp.width),h=Math.round(bmp.height*w/bmp.width);
-  const c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").drawImage(bmp,0,0,w,h);
-  return await new Promise(r=>c.toBlob(r,"image/jpeg",0.85));
-}
-$("fpfile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
-  try{const b=await shrink(f);if(formPoster&&formPoster.url)URL.revokeObjectURL(formPoster.url);formPoster={blob:b,url:URL.createObjectURL(b)};drawFormPoster()}catch(err){toast("Couldn't read that image")}};
 $("fprm").onclick=()=>{if(formPoster&&formPoster.url)URL.revokeObjectURL(formPoster.url);formPoster={remove:1};drawFormPoster()};
 async function applyFormPoster(id,x,old){
   const fp=formPoster;formPoster=null;
